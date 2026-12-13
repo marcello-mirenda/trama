@@ -53,7 +53,7 @@ func TestProjectAnalysisAndTaskSurviveRestart(t *testing.T) {
 	assertOriginal(t, root, base)
 	request["confirmFailedTests"] = true
 	accepted := responseAs[goal.Info](t, goalRequest(t, api, "POST", path+"/accept", http.StatusOK, request))
-	if accepted.State != "accepted" || accepted.Revision != proposal.Revision || accepted.Commit == "" {
+	if accepted.State != "queued" || accepted.Revision != proposal.Revision || accepted.Commit == "" || accepted.ProposalBranch == "" {
 		t.Fatalf("acceptance with acknowledgement failed: %+v", accepted)
 	}
 	api.Close()
@@ -68,6 +68,11 @@ func TestProjectAnalysisAndTaskSurviveRestart(t *testing.T) {
 		dashboard.Tasks[0].Verification.Output != "" || len(dashboard.Tasks[0].Files) != 1 {
 		t.Fatalf("unexpected task summary: %+v", dashboard.Tasks)
 	}
+	if len(dashboard.Proposals) != 1 || dashboard.Proposals[0].Branch != accepted.ProposalBranch || dashboard.Proposals[0].Status != "ready" {
+		t.Fatalf("accepted branch did not survive restart: %+v", dashboard.Proposals)
+	}
+	assertOriginal(t, root, base)
+	goalRequest(t, reopened, "POST", "/v1/projects/"+snapshot.ID+"/proposals/"+started.ID+"/merge", http.StatusOK, nil)
 	detail := responseAs[goal.Info](t, goalRequest(t, reopened, "GET", "/v1/projects/"+snapshot.ID+"/tasks/"+started.ID, http.StatusOK, nil))
 	if detail.State != "accepted" || detail.Prompt != started.Prompt || detail.Summary == "" || detail.Commit != accepted.Commit ||
 		detail.Verification == nil || detail.Verification.Output != "test fallito\n" || detail.Verification.Revision != proposal.Revision {

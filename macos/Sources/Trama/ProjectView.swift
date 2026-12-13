@@ -5,6 +5,7 @@ struct ProjectView: View {
     @State private var page: Page? = .overview
     @State private var selectedTask: String?
     @State private var showsGoal = false
+    @State private var gitTab: GitPaneTab = .commits
 
     private enum Page: String, CaseIterable, Identifiable {
         case overview, tasks, files
@@ -57,7 +58,7 @@ struct ProjectView: View {
                 case .tasks:
                     TaskHistoryView(workspace: workspace, selection: $selectedTask, openGoal: openGoal)
                 case .files:
-                    FileBrowserView(workspace: workspace)
+                    FileBrowserView(workspace: workspace, gitTab: $gitTab)
                 }
             } else {
                 ContentUnavailableView {
@@ -89,6 +90,7 @@ struct ProjectView: View {
         .onChange(of: workspace.project?.id) {
             page = .overview
             selectedTask = nil
+            gitTab = .commits
         }
         .sheet(isPresented: $showsGoal, onDismiss: selectLatestTask) { GoalView(workspace: workspace) }
         .alert("Modifiche non salvate", isPresented: showDiscard, presenting: workspace.pendingAction) { action in
@@ -115,7 +117,13 @@ struct ProjectView: View {
     }
 
     private func selectLatestTask() {
-        if let goal = workspace.goal { showTask(goal.id) }
+        guard let goal = workspace.goal else { return }
+        if goal.state == .queued {
+            gitTab = .branches
+            page = .files
+        } else {
+            showTask(goal.id)
+        }
     }
 
     private var showDiscard: Binding<Bool> {

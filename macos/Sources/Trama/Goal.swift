@@ -2,7 +2,7 @@ import Foundation
 
 struct GoalInfo: Decodable, Identifiable {
     enum State: String, Decodable {
-        case running, review, accepted, discarded, interrupted
+        case running, review, queued, accepted, discarded, interrupted
 
         var isOpen: Bool { self == .running || self == .review }
 
@@ -10,6 +10,7 @@ struct GoalInfo: Decodable, Identifiable {
             switch self {
             case .running: "In esecuzione"
             case .review: "In revisione"
+            case .queued: "Da integrare"
             case .accepted: "Integrato"
             case .discarded: "Scartato"
             case .interrupted: "Interrotto"
@@ -20,6 +21,7 @@ struct GoalInfo: Decodable, Identifiable {
             switch self {
             case .running: "ellipsis.circle"
             case .review: "doc.text.magnifyingglass"
+            case .queued: "arrow.triangle.branch"
             case .accepted: "checkmark.circle"
             case .discarded: "trash"
             case .interrupted: "pause.circle"
@@ -37,6 +39,8 @@ struct GoalInfo: Decodable, Identifiable {
     let outcome: String
     let summary: String
     let commit: String?
+    let proposalBranch: String?
+    let mergeCommit: String?
     let warning: String?
     let createdAt: Int64
     let updatedAt: Int64

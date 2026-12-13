@@ -144,7 +144,14 @@ struct TaskDetails: View {
                     .foregroundStyle(task.outcome == "failed" ? Color.red : Color.primary)
                     .textSelection(.enabled)
                 if let commit = task.commit {
-                    Label(commit, systemImage: "checkmark.circle")
+                    Label(commit, systemImage: task.state.icon)
+                        .font(.caption.monospaced()).textSelection(.enabled)
+                }
+                if let branch = task.proposalBranch {
+                    Text("\(branch) → \(task.branch)").font(.caption.monospaced()).textSelection(.enabled)
+                }
+                if let merge = task.mergeCommit, merge != task.commit, task.state == .accepted {
+                    Label(merge, systemImage: "arrow.triangle.merge")
                         .font(.caption.monospaced()).textSelection(.enabled)
                 }
                 if let warning = task.warning {

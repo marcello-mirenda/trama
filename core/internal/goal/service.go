@@ -31,24 +31,26 @@ type Runner interface {
 }
 
 type Info struct {
-	ID            string        `json:"id"`
-	ProjectID     string        `json:"projectId"`
-	AgentID       string        `json:"agentId,omitempty"`
-	Prompt        string        `json:"prompt"`
-	Branch        string        `json:"branch"`
-	BaseCommit    string        `json:"baseCommit"`
-	State         string        `json:"state"`
-	Outcome       string        `json:"outcome"`
-	Summary       string        `json:"summary"`
-	Commit        string        `json:"commit,omitempty"`
-	Revision      string        `json:"revision,omitempty"`
-	Warning       string        `json:"warning,omitempty"`
-	CreatedAt     int64         `json:"createdAt"`
-	UpdatedAt     int64         `json:"updatedAt"`
-	Files         []File        `json:"files,omitempty"`
-	Verification  *Verification `json:"verification,omitempty"`
-	Activity      []Activity    `json:"activity,omitempty"`
-	StopRequested bool          `json:"stopRequested,omitempty"`
+	ID             string        `json:"id"`
+	ProjectID      string        `json:"projectId"`
+	AgentID        string        `json:"agentId,omitempty"`
+	Prompt         string        `json:"prompt"`
+	Branch         string        `json:"branch"`
+	BaseCommit     string        `json:"baseCommit"`
+	State          string        `json:"state"`
+	Outcome        string        `json:"outcome"`
+	Summary        string        `json:"summary"`
+	Commit         string        `json:"commit,omitempty"`
+	ProposalBranch string        `json:"proposalBranch,omitempty"`
+	MergeCommit    string        `json:"mergeCommit,omitempty"`
+	Revision       string        `json:"revision,omitempty"`
+	Warning        string        `json:"warning,omitempty"`
+	CreatedAt      int64         `json:"createdAt"`
+	UpdatedAt      int64         `json:"updatedAt"`
+	Files          []File        `json:"files,omitempty"`
+	Verification   *Verification `json:"verification,omitempty"`
+	Activity       []Activity    `json:"activity,omitempty"`
+	StopRequested  bool          `json:"stopRequested,omitempty"`
 }
 
 type Agent struct {
@@ -77,6 +79,7 @@ type File struct {
 const (
 	running     = "running"
 	inReview    = "review"
+	queued      = "queued"
 	accepted    = "accepted"
 	discarded   = "discarded"
 	interrupted = "interrupted"
@@ -309,7 +312,7 @@ func (s *Service) Accept(ctx context.Context, id, revision string, confirmFailed
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.info.State == accepted && revision == g.reviewed {
+	if (g.info.State == queued || g.info.State == accepted) && revision == g.reviewed {
 		return g.info, nil
 	}
 	if g.info.State != inReview {
@@ -322,16 +325,47 @@ func (s *Service) Accept(ctx context.Context, id, revision string, confirmFailed
 		return Info{}, ErrConfirmTests
 	}
 	ctx = context.WithoutCancel(ctx)
-	commit, err := g.worktree.Accept(ctx, revision)
+	proposal, err := g.worktree.SaveProposal(ctx, id, revision)
 	if err != nil {
 		return Info{}, err
 	}
-	g.info.Commit = commit
+	g.info.Commit = proposal.Commit
+	g.info.ProposalBranch = proposal.Branch
 	if err := g.worktree.Remove(ctx); err != nil {
 		log.Printf("pulizia worktree dopo accettazione: %v", err)
-		g.info.Warning = "Commit integrato. La copia di lavoro temporanea non è stata rimossa."
+		g.info.Warning = "Il branch è pronto. La copia di lavoro temporanea non è stata rimossa."
 	}
-	return s.finish(g, accepted), nil
+	return s.finish(g, queued), nil
+}
+
+func (info *Info) ApplyProposal(proposal repository.ProposalBranch) {
+	info.ProposalBranch = proposal.Branch
+	info.Commit = proposal.Commit
+	if proposal.Status == repository.ProposalMerged {
+		info.State = accepted
+	} else {
+		info.State = queued
+	}
+}
+
+func (s *Service) MarkMerged(project *repository.Project, result repository.MergeResult) {
+	proposal := result.Proposal
+	proposal.Status = repository.ProposalMerged
+	apply := func(info *Info) {
+		info.ApplyProposal(proposal)
+		if result.Commit != "" {
+			info.MergeCommit = result.Commit
+		}
+		info.UpdatedAt = time.Now().UnixMilli()
+		s.record(info)
+	}
+	if g, err := s.lookup(proposal.ID); err == nil && g.key == project.RepositoryKey() {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		apply(&g.info)
+	} else if info, err := s.readTask(project.ID(), proposal.ID); err == nil {
+		apply(&info)
+	}
 }
 
 func (s *Service) Discard(ctx context.Context, id string) (Info, error) {

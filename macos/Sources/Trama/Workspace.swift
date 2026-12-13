@@ -17,6 +17,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var goal: GoalInfo?
     @Published private(set) var proposal: Proposal?
     @Published private(set) var goalError: String?
+    @Published private(set) var gitMessage: String?
     @Published private(set) var verifying = false
     @Published var text = ""
     @Published var errorMessage: String?
@@ -130,16 +131,15 @@ final class Workspace: ObservableObject {
     }
 
     func acceptProposal(confirmFailedTests: Bool = false) {
-        guard !hasChanges, let goal, let proposal, !proposal.files.isEmpty, let client = daemon?.client else { return }
+        guard let goal, let proposal, !proposal.files.isEmpty, let client = daemon?.client else { return }
         runGoal {
             let accepted = try await client.accept(goal: goal.id, revision: proposal.revision, confirmFailedTests: confirmFailedTests)
             self.projectsWithProposals.remove(accepted.projectId)
             self.setGoal(accepted)
-            self.setDocument(nil, path: nil)
             do {
                 self.updateProject(try await client.project(id: accepted.projectId))
             } catch {
-                self.goalError = "Commit integrato. Lo stato Git non è stato aggiornato. \(error.localizedDescription)"
+                self.goalError = "Branch creato. Lo stato Git non è stato aggiornato. \(error.localizedDescription)"
             }
         }
     }
@@ -169,6 +169,39 @@ final class Workspace: ObservableObject {
     func fetchTask(projectID: String, taskID: String) async throws -> GoalInfo {
         guard let client = daemon?.client else { throw LocalError.unavailable }
         return try await client.task(project: projectID, id: taskID)
+    }
+
+    func fetchBranchDiff(projectID: String, branchID: String) async throws -> Proposal {
+        guard let client = daemon?.client else { throw LocalError.unavailable }
+        return try await client.branchDiff(project: projectID, id: branchID)
+    }
+
+    func fetchCommitDiff(projectID: String, hash: String) async throws -> Proposal {
+        guard let client = daemon?.client else { throw LocalError.unavailable }
+        return try await client.commitDiff(project: projectID, hash: hash)
+    }
+
+    func mergeBranch(_ branch: GitProposalBranch) {
+        guard !hasChanges, let project, !project.dirty, branch.status == .ready, let client = daemon?.client else { return }
+        run {
+            let result = try await client.mergeBranch(project: project.id, id: branch.id)
+            if let commit = result.commit {
+                self.gitMessage = "Merge completato in \(branch.target) · \(commit.prefix(8))"
+            } else {
+                self.gitMessage = "Proposta già integrata in \(branch.target)."
+            }
+            if !result.alreadyMerged { self.setDocument(nil, path: nil) }
+            self.updateProject(try await client.project(id: project.id))
+        }
+    }
+
+    func restoreBranch(_ branch: GitProposalBranch) {
+        guard let project, branch.status == .missing, let client = daemon?.client else { return }
+        run {
+            try await client.restoreBranch(project: project.id, id: branch.id)
+            self.gitMessage = "Branch ripristinato dal commit revisionato."
+            self.updateProject(try await client.project(id: project.id))
+        }
     }
 
     func newGoal() { setGoal(nil) }
@@ -203,9 +236,14 @@ final class Workspace: ObservableObject {
     }
 
     private func updateProject(_ snapshot: ProjectSnapshot) {
+        if project?.id != snapshot.id { gitMessage = nil }
         if project?.files != snapshot.files { files = FileNode.tree(snapshot.files) }
         project = snapshot
         tasks = snapshot.tasks
+        if goal?.state.isOpen == false, let current = goal,
+           let updated = tasks.first(where: { $0.id == current.id && $0.state != current.state }) {
+            goal = updated
+        }
         if let active = snapshot.activeGoal {
             projectsWithProposals.insert(snapshot.id)
             if goal?.id == active.id {

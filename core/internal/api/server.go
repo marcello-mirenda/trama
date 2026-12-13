@@ -39,6 +39,10 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("GET /v1/projects/{id}/files", s.readFile)
 	mux.HandleFunc("PUT /v1/projects/{id}/files", s.saveFile)
 	mux.HandleFunc("GET /v1/projects/{id}/tasks/{task}", s.task)
+	mux.HandleFunc("GET /v1/projects/{id}/commits/{commit}/diff", s.commitDiff)
+	mux.HandleFunc("GET /v1/projects/{id}/proposals/{proposal}/diff", s.branchDiff)
+	mux.HandleFunc("POST /v1/projects/{id}/proposals/{proposal}/merge", s.mergeBranch)
+	mux.HandleFunc("POST /v1/projects/{id}/proposals/{proposal}/restore", s.restoreBranch)
 	mux.HandleFunc("POST /v1/goals", s.startGoal)
 	mux.HandleFunc("GET /v1/agents", s.agents)
 	mux.HandleFunc("POST /v1/goals/{id}/cancel", s.cancelGoal)
@@ -114,6 +118,15 @@ func (s server) writeProject(w http.ResponseWriter, project *repository.Project,
 	if err != nil {
 		log.Printf("lettura archivio task: %v", err)
 		response.Warnings = append(response.Warnings, "Alcuni task non sono disponibili nell’archivio locale.")
+	}
+	branches := make(map[string]repository.ProposalBranch, len(snapshot.Proposals))
+	for _, proposal := range snapshot.Proposals {
+		branches[proposal.ID] = proposal
+	}
+	for i, task := range response.Tasks {
+		if proposal, exists := branches[task.ID]; exists && (task.Commit != "" || task.State == "interrupted") {
+			response.Tasks[i].ApplyProposal(proposal)
+		}
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -221,7 +234,17 @@ func respond(w http.ResponseWriter, value any, err error) {
 	case errors.Is(err, repository.ErrBranchRequired):
 		problem(w, http.StatusUnprocessableEntity, "Apri un ramo Git con almeno un commit per avviare un obiettivo.")
 	case errors.Is(err, repository.ErrBaseChanged):
-		problem(w, http.StatusConflict, "Il ramo di destinazione o il commit base è cambiato. La proposta è ancora disponibile.")
+		problem(w, http.StatusConflict, "La base o il ramo di destinazione è cambiato. Le modifiche della proposta sono ancora disponibili.")
+	case errors.Is(err, repository.ErrUnknownProposal):
+		problem(w, http.StatusNotFound, "Il branch della proposta non è disponibile in questo repository.")
+	case errors.Is(err, repository.ErrUnknownCommit):
+		problem(w, http.StatusNotFound, "Il commit non è disponibile in questo repository.")
+	case errors.Is(err, repository.ErrProposalRef):
+		problem(w, http.StatusConflict, "Il nome del branch è occupato, oppure il branch è stato rimosso o modificato dopo la revisione.")
+	case errors.Is(err, repository.ErrTargetBranch):
+		problem(w, http.StatusConflict, "Apri il ramo di destinazione della proposta prima di eseguire il merge.")
+	case errors.Is(err, repository.ErrMergeConflict):
+		problem(w, http.StatusConflict, "Il merge ha conflitti. Il ramo di destinazione è rimasto intatto e la proposta è ancora disponibile.")
 	case errors.Is(err, repository.ErrProposalChanged):
 		problem(w, http.StatusConflict, "La proposta è cambiata. Ricarica il diff prima di accettarla.")
 	case errors.Is(err, repository.ErrWorktreeChanged):
@@ -233,7 +256,7 @@ func respond(w http.ResponseWriter, value any, err error) {
 	case errors.Is(err, repository.ErrGitIdentity):
 		problem(w, http.StatusConflict, "Configura nome ed email in Git per creare il commit della proposta.")
 	case errors.Is(err, repository.ErrIntegration):
-		problem(w, http.StatusConflict, "Git ha rifiutato il fast-forward. La proposta è ancora disponibile.")
+		problem(w, http.StatusConflict, "Git ha rifiutato il merge. Il branch della proposta è ancora disponibile.")
 	default:
 		log.Printf("richiesta locale: %v", err)
 		problem(w, http.StatusInternalServerError, "L’operazione sul progetto non è riuscita.")

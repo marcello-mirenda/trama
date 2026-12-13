@@ -4,7 +4,6 @@ struct GoalView: View {
     @ObservedObject var workspace: Workspace
     @Environment(\.dismiss) private var dismiss
     @State private var prompt = ""
-    @State private var selectedPath: String?
     @State private var confirmDiscard = false
     @State private var confirmFailedTests = false
     @State private var command = ""
@@ -58,10 +57,6 @@ struct GoalView: View {
         .onChange(of: workspace.goal?.id, initial: true) {
             tab = .summary
             command = workspace.goal?.verification?.command ?? workspace.tasks.compactMap(\.verification).first?.command ?? ""
-        }
-        .onChange(of: workspace.proposal?.revision, initial: true) {
-            let files = workspace.proposal?.files ?? []
-            if !files.contains(where: { $0.path == selectedPath }) { selectedPath = files.first?.path }
         }
         .alert("Scartare la proposta?", isPresented: $confirmDiscard) {
             Button("Annulla", role: .cancel) {}
@@ -162,7 +157,7 @@ struct GoalView: View {
                         if proposal.files.isEmpty {
                             ContentUnavailableView("Nessuna modifica da integrare", systemImage: "doc")
                         } else {
-                            fileDiff(proposal.files)
+                            DiffFilesView(files: proposal.files)
                         }
                     } else if workspace.busy {
                         ProgressView("Caricamento del diff…")
@@ -177,17 +172,13 @@ struct GoalView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if workspace.hasChanges {
-                Text("Salva o scarta le modifiche nell’editor prima di accettare la proposta.")
-                    .foregroundStyle(.secondary)
-            }
             HStack {
                 Button("Aggiorna diff", systemImage: "arrow.clockwise") { workspace.refreshProposal() }
                     .disabled(workspace.busy)
                 Spacer()
                 Button("Scarta proposta", role: .destructive) { confirmDiscard = true }
                     .disabled(workspace.busy)
-                Button("Accetta proposta") {
+                Button("Accetta su branch") {
                     if let verification = goal.verification, verification.revision == workspace.proposal?.revision,
                        verification.status != .passed {
                         confirmFailedTests = true
@@ -196,7 +187,7 @@ struct GoalView: View {
                     }
                 }
                     .buttonStyle(.borderedProminent)
-                    .disabled(workspace.busy || workspace.hasChanges || workspace.proposal?.files.isEmpty != false)
+                    .disabled(workspace.busy || workspace.proposal?.files.isEmpty != false)
             }
         }
     }
@@ -221,42 +212,15 @@ struct GoalView: View {
         }
     }
 
-    private func fileDiff(_ files: [ChangedFile]) -> some View {
-        HSplitView {
-            List(files, selection: $selectedPath) { file in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(file.path).lineLimit(2)
-                    Text(file.statusLabel)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .tag(file.path)
-            }
-            .accessibilityLabel("File modificati")
-            .frame(minWidth: 155, idealWidth: 185, maxWidth: 260)
-
-            if let file = files.first(where: { $0.path == selectedPath }) {
-                ScrollView([.horizontal, .vertical]) {
-                    Text(verbatim: file.patch)
-                        .font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
-                        .padding(12)
-                }
-                .accessibilityLabel("Diff di \(file.path)")
-                .frame(minWidth: 290, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(.background)
-            } else {
-                ContentUnavailableView("Seleziona un file", systemImage: "doc.text")
-                    .frame(minWidth: 290)
-            }
-        }
-        .frame(minHeight: 200)
-        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary) }
-    }
-
     private func result(_ goal: GoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let commit = goal.commit {
+            if goal.state == .queued, let branch = goal.proposalBranch {
+                Label("Branch pronto per il merge", systemImage: "arrow.triangle.branch").font(.headline)
+                Text("\(branch) → \(goal.branch)")
+                    .font(.caption.monospaced()).textSelection(.enabled)
+                if let commit = goal.commit { Text(commit).font(.caption.monospaced()).textSelection(.enabled) }
+                Button("Vai ai branch in File") { dismiss() }.buttonStyle(.borderedProminent)
+            } else if let commit = goal.mergeCommit ?? goal.commit {
                 Label("Proposta integrata in \(goal.branch)", systemImage: "checkmark.circle")
                     .font(.headline)
                 Text(commit)

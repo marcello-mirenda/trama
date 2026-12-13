@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 
 	"trama/core/internal/goal"
@@ -61,7 +62,55 @@ func (s server) task(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	info, err := s.goals.Task(project.ID(), r.PathValue("task"))
+	if err == nil && (info.ProposalBranch != "" || info.State == "interrupted") {
+		if proposal, err := project.ProposalStatus(r.Context(), info.ID); err == nil {
+			info.ApplyProposal(proposal)
+		}
+	}
 	respond(w, info, err)
+}
+
+func (s server) branchDiff(w http.ResponseWriter, r *http.Request) {
+	project, err := s.repositories.Project(r.PathValue("id"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	proposal, err := project.ProposalDiff(r.Context(), r.PathValue("proposal"))
+	respond(w, proposal, err)
+}
+
+func (s server) commitDiff(w http.ResponseWriter, r *http.Request) {
+	project, err := s.repositories.Project(r.PathValue("id"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	diff, err := project.CommitDiff(r.Context(), r.PathValue("commit"))
+	respond(w, diff, err)
+}
+
+func (s server) mergeBranch(w http.ResponseWriter, r *http.Request) {
+	project, err := s.repositories.Project(r.PathValue("id"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	result, err := project.MergeProposal(context.WithoutCancel(r.Context()), r.PathValue("proposal"))
+	if err == nil {
+		s.goals.MarkMerged(project, result)
+	}
+	respond(w, result, err)
+}
+
+func (s server) restoreBranch(w http.ResponseWriter, r *http.Request) {
+	project, err := s.repositories.Project(r.PathValue("id"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	err = project.RestoreProposalBranch(context.WithoutCancel(r.Context()), r.PathValue("proposal"))
+	respond(w, struct{}{}, err)
 }
 
 func (s server) verifyGoal(w http.ResponseWriter, r *http.Request) {

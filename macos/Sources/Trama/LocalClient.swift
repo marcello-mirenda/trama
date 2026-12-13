@@ -15,10 +15,39 @@ struct ProjectSnapshot: Decodable {
     let dirty: Bool
     let files: [String]
     let commits: [GitCommit]?
+    let proposals: [GitProposalBranch]?
     let activeGoal: GoalInfo?
     let analysis: ProjectAnalysis?
     let tasks: [GoalInfo]
     let warnings: [String]?
+}
+
+struct GitProposalBranch: Decodable, Identifiable {
+    enum Status: String, Decodable {
+        case ready, otherBranch, missing, changed, targetMissing, merged
+
+        var label: String {
+            switch self {
+            case .ready: "Pronto per il merge"
+            case .otherBranch: "Apri il ramo di destinazione"
+            case .missing: "Branch da ripristinare"
+            case .changed: "Branch modificato dopo la revisione"
+            case .targetMissing: "Ramo di destinazione assente"
+            case .merged: "Integrato"
+            }
+        }
+    }
+
+    let id: String
+    let branch: String
+    let target: String
+    let commit: String
+    let status: Status
+}
+
+struct GitMergeResult: Decodable {
+    let commit: String?
+    let alreadyMerged: Bool
 }
 
 struct ProjectAnalysis: Decodable {
@@ -111,6 +140,24 @@ struct LocalClient {
     func task(project: String, id: String) async throws -> GoalInfo {
         try await request("GET", "/v1/projects/\(project)/tasks/\(id)")
     }
+
+    func branchDiff(project: String, id: String) async throws -> Proposal {
+        try await request("GET", "/v1/projects/\(project)/proposals/\(id)/diff")
+    }
+
+    func commitDiff(project: String, hash: String) async throws -> Proposal {
+        try await request("GET", "/v1/projects/\(project)/commits/\(hash)/diff")
+    }
+
+    func mergeBranch(project: String, id: String) async throws -> GitMergeResult {
+        try await request("POST", "/v1/projects/\(project)/proposals/\(id)/merge")
+    }
+
+    func restoreBranch(project: String, id: String) async throws {
+        let _: EmptyResponse = try await request("POST", "/v1/projects/\(project)/proposals/\(id)/restore")
+    }
+
+    private struct EmptyResponse: Decodable {}
 
     private struct AcceptRequest: Encodable {
         let revision: String

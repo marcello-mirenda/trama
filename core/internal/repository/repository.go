@@ -31,12 +31,13 @@ type Commit struct {
 }
 
 type Snapshot struct {
-	Commits []Commit `json:"commits"`
-	ID      string   `json:"id"`
-	Root    string   `json:"root"`
-	Branch  string   `json:"branch"`
-	Dirty   bool     `json:"dirty"`
-	Files   []string `json:"files"`
+	Commits   []Commit         `json:"commits"`
+	Proposals []ProposalBranch `json:"proposals"`
+	ID        string           `json:"id"`
+	Root      string           `json:"root"`
+	Branch    string           `json:"branch"`
+	Dirty     bool             `json:"dirty"`
+	Files     []string         `json:"files"`
 }
 
 type Service struct {
@@ -119,6 +120,10 @@ func (p *Project) Snapshot(ctx context.Context) (Snapshot, error) {
 			break
 		}
 	}
+	snapshot.Proposals, err = p.proposalBranches(ctx, snapshot.Branch)
+	if err != nil {
+		snapshot.Proposals = nil
+	}
 
 	paths, err := git(ctx, p.root, "ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate", "-z")
 	if err != nil {
@@ -167,10 +172,17 @@ func git(ctx context.Context, directory string, args ...string) (string, error) 
 }
 
 func gitOutput(ctx context.Context, directory string, limit int, args ...string) (string, error) {
+	return gitRun(ctx, directory, limit, "", args...)
+}
+
+func gitRun(ctx context.Context, directory string, limit int, input string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-c", "core.fsmonitor=false"}, args...)...)
 	cmd.Dir = directory
+	if input != "" {
+		cmd.Stdin = strings.NewReader(input)
+	}
 	for _, entry := range cmd.Environ() {
 		if !strings.HasPrefix(entry, "GIT_") {
 			cmd.Env = append(cmd.Env, entry)

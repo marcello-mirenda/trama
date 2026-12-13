@@ -2,9 +2,8 @@ import SwiftUI
 
 struct FileBrowserView: View {
     @ObservedObject var workspace: Workspace
+    @Binding var gitTab: GitPaneTab
     @State private var expandedFolders: Set<String> = []
-
-    @State private var showsHistory = true
 
     var body: some View {
         HSplitView {
@@ -20,44 +19,10 @@ struct FileBrowserView: View {
                 .frame(minWidth: 305, maxWidth: .infinity, maxHeight: .infinity)
                 .background(Color(nsColor: .textBackgroundColor))
                 Divider()
-                history
+                GitPane(workspace: workspace, tab: $gitTab)
             }
         }
         .onChange(of: workspace.openPath, initial: true) { expandSelectedFile() }
-    }
-
-    private var history: some View {
-        DisclosureGroup("Cronologia Git", isExpanded: $showsHistory) {
-            if let commits = workspace.project?.commits {
-                if commits.isEmpty {
-                    Text("Nessun commit").foregroundStyle(.secondary)
-                } else {
-                    List(commits, id: \.hash) { commit in
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(verbatim: commit.subject)
-                                .lineLimit(1)
-                                .help(commit.subject)
-                            HStack {
-                                Text(String(commit.hash.prefix(8))).monospaced().help(commit.hash)
-                                Text(verbatim: commit.author).lineLimit(1)
-                                Spacer()
-                                if let date = try? Date(commit.date, strategy: .iso8601) {
-                                    Text(date, format: .dateTime.day().month().year().hour().minute())
-                                }
-                            }
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        }
-                        .textSelection(.enabled)
-                    }
-                    .listStyle(.plain)
-                    .frame(height: 155)
-                }
-            } else {
-                Text("Cronologia non disponibile").foregroundStyle(.secondary)
-            }
-        }
-        .padding(10)
     }
 
     private var browser: some View {
