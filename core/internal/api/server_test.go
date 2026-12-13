@@ -1,0 +1,133 @@
+package api
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"trama/core/internal/repository"
+)
+
+func TestProjectEditor(t *testing.T) {
+	root := t.TempDir()
+	git := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = root
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, output)
+		}
+	}
+	git("init", "--template=", "--initial-branch=main")
+	name := "src/file + prova.txt"
+	file := filepath.Join(root, name)
+	if err := os.Mkdir(filepath.Dir(file), 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, file, "prima\r\n")
+	git("add", "--", name)
+	git("-c", "user.name=Trama Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "-m", "Fixture")
+
+	handler := New("test-token", t.TempDir())
+	request := func(method, path, token string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		data, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader(string(data)))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		return response
+	}
+	open := map[string]string{"path": filepath.Dir(file)}
+	assertStatus(t, request("POST", "/v1/projects/open", "", open), http.StatusUnauthorized)
+	assertStatus(t, request("POST", "/v1/projects/open", "test-token", map[string]string{"path": t.TempDir()}), http.StatusUnprocessableEntity)
+	response := request("POST", "/v1/projects/open", "test-token", open)
+	assertStatus(t, response, http.StatusOK)
+	project := responseAs[repository.Snapshot](t, response)
+	if project.Branch != "main" || project.Dirty || !slices.Equal(project.Files, []string{name}) {
+		t.Fatalf("unexpected project: %+v", project)
+	}
+
+	projectURL := "/v1/projects/" + project.ID
+	fileURL := projectURL + "/files?path=" + url.QueryEscape(name)
+	response = request("GET", fileURL, "test-token", nil)
+	assertStatus(t, response, http.StatusOK)
+	doc := responseAs[repository.Document](t, response)
+	if doc.Content != "prima\r\n" || doc.Version == "" {
+		t.Fatalf("unexpected document: %+v", doc)
+	}
+	update := repository.Document{Content: "dopo\n", Version: doc.Version}
+	response = request("PUT", fileURL, "test-token", update)
+	assertStatus(t, response, http.StatusOK)
+	saved := responseAs[repository.Document](t, response)
+	if saved.Content != update.Content || saved.Version == doc.Version {
+		t.Fatalf("unexpected save response: %+v", saved)
+	}
+	contents, err := os.ReadFile(file)
+	if err != nil || string(contents) != update.Content {
+		t.Fatalf("unexpected saved bytes: %q, %v", contents, err)
+	}
+	info, err := os.Stat(file)
+	if err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("save changed file permissions: %v, %v", info, err)
+	}
+	response = request("GET", projectURL, "test-token", nil)
+	assertStatus(t, response, http.StatusOK)
+	if !responseAs[repository.Snapshot](t, response).Dirty {
+		t.Fatal("edit did not update Git status")
+	}
+
+	writeFixture(t, file, "modifica esterna\n")
+	assertStatus(t, request("PUT", fileURL, "test-token", saved), http.StatusConflict)
+	if contents, err := os.ReadFile(file); err != nil || string(contents) != "modifica esterna\n" {
+		t.Fatalf("stale save overwrote the file: %q, %v", contents, err)
+	}
+
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	writeFixture(t, outside, "fuori\n")
+	if err := os.Symlink(outside, filepath.Join(root, "link.txt")); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(root, "binary"), "\x00\xff")
+	for _, target := range []string{"link.txt", "binary"} {
+		assertStatus(t, request("GET", projectURL+"/files?path="+target, "test-token", nil), http.StatusUnprocessableEntity)
+	}
+	for _, target := range []string{"../outside.txt", ".git/config", ".GIT/config"} {
+		assertStatus(t, request("GET", projectURL+"/files?path="+target, "test-token", nil), http.StatusBadRequest)
+	}
+}
+
+func writeFixture(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertStatus(t *testing.T, response *httptest.ResponseRecorder, want int) {
+	t.Helper()
+	if response.Code != want {
+		t.Fatalf("got HTTP %d, want %d: %s", response.Code, want, response.Body)
+	}
+}
+
+func responseAs[T any](t *testing.T, response *httptest.ResponseRecorder) T {
+	t.Helper()
+	var result T
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	return result
+}

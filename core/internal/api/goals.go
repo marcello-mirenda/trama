@@ -1,0 +1,81 @@
+package api
+
+import (
+	"net/http"
+
+	"trama/core/internal/goal"
+)
+
+func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		ProjectID string `json:"projectId"`
+		Prompt    string `json:"prompt"`
+		AgentID   string `json:"agentId"`
+	}
+	if !decode(w, r, 6*goal.MaxPromptBytes+1024, &request) {
+		return
+	}
+	project, err := s.repositories.Project(request.ProjectID)
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	started, err := s.goals.Start(r.Context(), project, request.Prompt, request.AgentID)
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, started)
+}
+
+func (s server) agents(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.goals.Agents())
+}
+
+func (s server) cancelGoal(w http.ResponseWriter, r *http.Request) {
+	stopping, err := s.goals.Cancel(r.PathValue("id"))
+	respond(w, stopping, err)
+}
+
+func (s server) reviewGoal(w http.ResponseWriter, r *http.Request) {
+	proposal, err := s.goals.Review(r.Context(), r.PathValue("id"))
+	respond(w, proposal, err)
+}
+
+func (s server) acceptGoal(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Revision           string `json:"revision"`
+		ConfirmFailedTests bool   `json:"confirmFailedTests"`
+	}
+	if !decode(w, r, 1024, &request) {
+		return
+	}
+	closed, err := s.goals.Accept(r.Context(), r.PathValue("id"), request.Revision, request.ConfirmFailedTests)
+	respond(w, closed, err)
+}
+
+func (s server) task(w http.ResponseWriter, r *http.Request) {
+	project, err := s.repositories.Project(r.PathValue("id"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	info, err := s.goals.Task(project.ID(), r.PathValue("task"))
+	respond(w, info, err)
+}
+
+func (s server) verifyGoal(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Command string `json:"command"`
+	}
+	if !decode(w, r, 6*goal.MaxPromptBytes+1024, &request) {
+		return
+	}
+	verified, err := s.goals.Verify(r.Context(), r.PathValue("id"), request.Command)
+	respond(w, verified, err)
+}
+
+func (s server) discardGoal(w http.ResponseWriter, r *http.Request) {
+	closed, err := s.goals.Discard(r.Context(), r.PathValue("id"))
+	respond(w, closed, err)
+}

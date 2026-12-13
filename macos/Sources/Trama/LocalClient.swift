@@ -1,0 +1,153 @@
+import CFNetwork
+import Foundation
+
+struct ProjectSnapshot: Decodable {
+    let id: String
+    let root: String
+    let branch: String
+    let dirty: Bool
+    let files: [String]
+    let activeGoal: GoalInfo?
+    let analysis: ProjectAnalysis?
+    let tasks: [GoalInfo]
+    let warnings: [String]?
+}
+
+struct ProjectAnalysis: Decodable {
+    let path: String
+    let markdown: String
+}
+
+struct FileDocument: Codable {
+    let content: String
+    let version: String
+}
+
+enum LocalError: LocalizedError {
+    case missingDaemon
+    case startupFailed
+    case unavailable
+    case requestFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .missingDaemon: "Il servizio tramad manca dal bundle di Trama."
+        case .startupFailed: "Il servizio locale di Trama non si è avviato."
+        case .unavailable: "Il servizio locale non risponde. Riapri il progetto per riprovare."
+        case let .requestFailed(message): message
+        }
+    }
+}
+
+struct LocalClient {
+    let port: Int
+    let token: String
+
+    private let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 30
+        configuration.connectionProxyDictionary = [kCFNetworkProxiesHTTPEnable as String: false]
+        return URLSession(configuration: configuration)
+    }()
+
+    func openProject(at path: String) async throws -> ProjectSnapshot {
+        try await request("POST", "/v1/projects/open", body: JSONEncoder().encode(["path": path]))
+    }
+
+    func project(id: String) async throws -> ProjectSnapshot {
+        try await request("GET", "/v1/projects/\(id)")
+    }
+
+    func read(project: String, path: String) async throws -> FileDocument {
+        try await request("GET", "/v1/projects/\(project)/files", filePath: path)
+    }
+
+    func save(project: String, path: String, document: FileDocument) async throws -> FileDocument {
+        try await request(
+            "PUT", "/v1/projects/\(project)/files", filePath: path,
+            body: JSONEncoder().encode(document)
+        )
+    }
+
+    func agents() async throws -> [AgentOption] {
+        try await request("GET", "/v1/agents")
+    }
+
+    func startGoal(project: String, prompt: String, agent: String) async throws -> GoalInfo {
+        let body = try JSONEncoder().encode(["projectId": project, "prompt": prompt, "agentId": agent])
+        return try await request("POST", "/v1/goals", body: body)
+    }
+
+    func cancel(goal: String) async throws -> GoalInfo {
+        try await request("POST", "/v1/goals/\(goal)/cancel")
+    }
+
+    func review(goal: String) async throws -> Proposal {
+        try await request("GET", "/v1/goals/\(goal)/diff")
+    }
+
+    func accept(goal: String, revision: String, confirmFailedTests: Bool) async throws -> GoalInfo {
+        let body = try JSONEncoder().encode(AcceptRequest(revision: revision, confirmFailedTests: confirmFailedTests))
+        return try await request("POST", "/v1/goals/\(goal)/accept", body: body)
+    }
+
+    func discard(goal: String) async throws -> GoalInfo {
+        try await request("POST", "/v1/goals/\(goal)/discard")
+    }
+
+    func verify(goal: String, command: String) async throws -> GoalInfo {
+        let body = try JSONEncoder().encode(["command": command])
+        return try await request("POST", "/v1/goals/\(goal)/verify", body: body, timeout: 115)
+    }
+
+    func task(project: String, id: String) async throws -> GoalInfo {
+        try await request("GET", "/v1/projects/\(project)/tasks/\(id)")
+    }
+
+    private struct AcceptRequest: Encodable {
+        let revision: String
+        let confirmFailedTests: Bool
+    }
+
+    private func request<Response: Decodable>(
+        _ method: String, _ path: String, filePath: String? = nil, body: Data? = nil, timeout: TimeInterval = 30
+    ) async throws -> Response {
+        var address = URLComponents()
+        address.scheme = "http"
+        address.host = "127.0.0.1"
+        address.port = port
+        address.path = path
+        if let filePath {
+            address.queryItems = [URLQueryItem(name: "path", value: filePath)]
+            // Go decodes a literal plus in query strings as a space.
+            address.percentEncodedQuery = address.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        }
+        guard let url = address.url else { throw LocalError.unavailable }
+
+        var request = URLRequest(url: url, timeoutInterval: timeout)
+        request.httpMethod = method
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw LocalError.unavailable
+        }
+        guard let response = response as? HTTPURLResponse else { throw LocalError.unavailable }
+        let decoder = JSONDecoder()
+        guard (200..<300).contains(response.statusCode) else {
+            let failure = try? decoder.decode(ErrorResponse.self, from: data)
+            throw LocalError.requestFailed(failure?.message ?? "Errore del servizio locale (\(response.statusCode)).")
+        }
+        return try decoder.decode(Response.self, from: data)
+    }
+
+    private struct ErrorResponse: Decodable {
+        let message: String
+    }
+}

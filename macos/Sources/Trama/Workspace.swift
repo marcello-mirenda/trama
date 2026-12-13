@@ -1,0 +1,311 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+final class Workspace: ObservableObject {
+    enum Action {
+        case chooseProject
+        case openFile(String)
+    }
+
+    @Published private(set) var project: ProjectSnapshot?
+    @Published private(set) var files: [FileNode] = []
+    @Published private(set) var tasks: [GoalInfo] = []
+    @Published private(set) var agents: [AgentOption] = []
+    @Published private(set) var openPath: String?
+    @Published private(set) var busy = false
+    @Published private(set) var goal: GoalInfo?
+    @Published private(set) var proposal: Proposal?
+    @Published private(set) var goalError: String?
+    @Published private(set) var verifying = false
+    @Published var text = ""
+    @Published var errorMessage: String?
+    @Published var pendingAction: Action?
+
+    private var daemon: Daemon?
+    private var document: FileDocument?
+    private var goalMonitor: Task<Void, Never>?
+    private var projectsWithProposals: Set<String> = []
+
+    var hasPendingProposal: Bool { !projectsWithProposals.isEmpty }
+
+    var hasChanges: Bool {
+        guard let document else { return false }
+        return !text.utf8.elementsEqual(document.content.utf8)
+    }
+
+    func request(_ action: Action) {
+        guard !busy else { return }
+        if hasChanges {
+            pendingAction = action
+        } else {
+            perform(action)
+        }
+    }
+
+    func perform(_ action: Action) {
+        pendingAction = nil
+        switch action {
+        case .chooseProject:
+            let picker = NSOpenPanel()
+            picker.canChooseFiles = false
+            picker.canChooseDirectories = true
+            picker.allowsMultipleSelection = false
+            picker.prompt = "Apri progetto"
+            guard picker.runModal() == .OK, let url = picker.url else { return }
+            run {
+                if self.daemon?.isRunning != true {
+                    self.daemon = try await Daemon.start()
+                    self.projectsWithProposals.removeAll()
+                    self.setGoal(nil)
+                }
+                guard let client = self.daemon?.client else { throw LocalError.unavailable }
+                self.updateProject(try await client.openProject(at: url.path))
+                self.setDocument(nil, path: nil)
+            }
+        case let .openFile(path):
+            guard let project, let client = daemon?.client else { return }
+            run {
+                let file = try await client.read(project: project.id, path: path)
+                self.setDocument(file, path: path)
+            }
+        }
+    }
+
+    func refresh() {
+        guard let project, let client = daemon?.client else { return }
+        run { self.updateProject(try await client.project(id: project.id)) }
+    }
+
+    func save() {
+        guard hasChanges, let project, let path = openPath, let document, let client = daemon?.client else { return }
+        let update = FileDocument(content: text, version: document.version)
+        run {
+            let saved = try await client.save(project: project.id, path: path, document: update)
+            self.setDocument(saved, path: path)
+            do {
+                self.updateProject(try await client.project(id: project.id))
+            } catch {
+                self.errorMessage = "File salvato. Lo stato Git non è stato aggiornato. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func loadAgents() async {
+        guard let client = daemon?.client else { return }
+        do {
+            agents = try await client.agents()
+        } catch {
+            if !Task.isCancelled { goalError = error.localizedDescription }
+        }
+    }
+
+    func startGoal(prompt: String, agent: String) {
+        guard !hasChanges, let project, let client = daemon?.client else { return }
+        runGoal {
+            let started = try await client.startGoal(project: project.id, prompt: prompt, agent: agent)
+            self.projectsWithProposals.insert(project.id)
+            self.setGoal(started)
+            if started.state == .review { self.applyProposal(try await client.review(goal: started.id)) }
+        }
+    }
+
+    func cancelGoal() {
+        guard let goal, goal.state == .running, let client = daemon?.client else { return }
+        runGoal {
+            let latest = try await client.cancel(goal: goal.id)
+            self.mergeGoal(latest)
+            if latest.state == .review, self.proposal == nil {
+                self.applyProposal(try await client.review(goal: latest.id))
+            }
+        }
+    }
+
+    func refreshProposal() {
+        guard let goal, goal.state == .review, let client = daemon?.client else { return }
+        runGoal {
+            self.proposal = nil
+            self.applyProposal(try await client.review(goal: goal.id))
+        }
+    }
+
+    func acceptProposal(confirmFailedTests: Bool = false) {
+        guard !hasChanges, let goal, let proposal, !proposal.files.isEmpty, let client = daemon?.client else { return }
+        runGoal {
+            let accepted = try await client.accept(goal: goal.id, revision: proposal.revision, confirmFailedTests: confirmFailedTests)
+            self.projectsWithProposals.remove(accepted.projectId)
+            self.setGoal(accepted)
+            self.setDocument(nil, path: nil)
+            do {
+                self.updateProject(try await client.project(id: accepted.projectId))
+            } catch {
+                self.goalError = "Commit integrato. Lo stato Git non è stato aggiornato. \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func discardProposal() {
+        guard let goal, let client = daemon?.client else { return }
+        runGoal {
+            let discarded = try await client.discard(goal: goal.id)
+            self.projectsWithProposals.remove(discarded.projectId)
+            self.setGoal(discarded)
+        }
+    }
+
+    func verifyProposal(command: String) {
+        guard !busy, let goal, let client = daemon?.client else { return }
+        verifying = true
+        runGoal {
+            defer { self.verifying = false }
+            let verified = try await client.verify(goal: goal.id, command: command)
+            self.goal = verified
+            self.updateTask(verified)
+            self.proposal = nil
+            self.applyProposal(try await client.review(goal: goal.id))
+        }
+    }
+
+    func fetchTask(projectID: String, taskID: String) async throws -> GoalInfo {
+        guard let client = daemon?.client else { throw LocalError.unavailable }
+        return try await client.task(project: projectID, id: taskID)
+    }
+
+    func newGoal() { setGoal(nil) }
+
+    private func runGoal(_ operation: @escaping @MainActor () async throws -> Void) {
+        guard !busy else { return }
+        goalError = nil
+        run(reportError: { self.goalError = $0 }, operation)
+    }
+
+    private func run(
+        reportError: ((String) -> Void)? = nil,
+        _ operation: @escaping @MainActor () async throws -> Void
+    ) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                try await operation()
+            } catch {
+                if let reportError { reportError(error.localizedDescription) }
+                else { errorMessage = error.localizedDescription }
+            }
+        }
+    }
+
+    private func setDocument(_ document: FileDocument?, path: String?) {
+        self.document = document
+        text = document?.content ?? ""
+        openPath = path
+    }
+
+    private func updateProject(_ snapshot: ProjectSnapshot) {
+        if project?.files != snapshot.files { files = FileNode.tree(snapshot.files) }
+        project = snapshot
+        tasks = snapshot.tasks
+        if let active = snapshot.activeGoal {
+            projectsWithProposals.insert(snapshot.id)
+            if goal?.id == active.id {
+                if proposal?.revision != active.revision { proposal = nil }
+                mergeGoal(active)
+                monitorGoal()
+            } else {
+                setGoal(active)
+            }
+        } else {
+            projectsWithProposals.remove(snapshot.id)
+            if goal?.projectId != snapshot.id || goal?.state.isOpen == true { setGoal(nil) }
+        }
+    }
+
+    private func setGoal(_ newGoal: GoalInfo?) {
+        goalMonitor?.cancel()
+        goalMonitor = nil
+        goal = newGoal
+        proposal = nil
+        goalError = nil
+        if let newGoal { updateTask(newGoal) }
+        monitorGoal()
+    }
+
+    private func mergeGoal(_ latest: GoalInfo) {
+        guard let current = goal, current.id == latest.id, current.updatedAt <= latest.updatedAt,
+              current.state == .running || latest.state != .running else { return }
+        goal = latest
+        updateTask(latest)
+    }
+
+    private func monitorGoal() {
+        guard goalMonitor == nil, let goal, goal.state == .running, let client = daemon?.client else { return }
+        goalMonitor = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: .seconds(1))
+                    let latest = try await client.task(project: goal.projectId, id: goal.id)
+                    guard !Task.isCancelled, let self, self.goal?.id == goal.id else { return }
+                    self.mergeGoal(latest)
+                    if latest.state != .running {
+                        self.goalMonitor = nil
+                        if latest.state == .review && self.proposal == nil { self.refreshProposal() }
+                        return
+                    }
+                } catch {
+                    guard !Task.isCancelled, let self, self.goal?.id == goal.id else { return }
+                    self.goalMonitor = nil
+                    self.goalError = error.localizedDescription
+                    return
+                }
+            }
+        }
+    }
+
+    func reloadActivity() {
+        goalError = nil
+        monitorGoal()
+    }
+
+    private func applyProposal(_ proposal: Proposal) {
+        self.proposal = proposal
+        guard var current = goal else { return }
+        current.revision = proposal.revision
+        current.files = proposal.files.map { TaskFile(path: $0.path, status: $0.status) }
+        goal = current
+        updateTask(current)
+    }
+
+    private func updateTask(_ task: GoalInfo) {
+        if let index = tasks.firstIndex(where: { $0.id == task.id }) {
+            tasks[index] = task
+        } else {
+            tasks.insert(task, at: 0)
+        }
+    }
+}
+
+struct FileNode: Identifiable {
+    let name: String
+    let path: String
+    let children: [FileNode]?
+    var id: String { path }
+
+    static func tree(_ paths: [String]) -> [FileNode] {
+        nodes(paths.map { $0.split(separator: "/")[...] }, under: "")
+    }
+
+    private static func nodes(_ paths: [ArraySlice<Substring>], under parent: String) -> [FileNode] {
+        let groups = Dictionary(grouping: paths) { $0.first }
+        let entries = groups.compactMap { name, paths -> FileNode? in
+            guard let name else { return nil }
+            let path = parent.isEmpty ? String(name) : "\(parent)/\(name)"
+            let nested = paths.filter { $0.count > 1 }.map { $0.dropFirst() }
+            return FileNode(name: String(name), path: path, children: nested.isEmpty ? nil : nodes(nested, under: path))
+        }
+        return entries.sorted { first, second in
+            if (first.children == nil) != (second.children == nil) { return first.children != nil }
+            return first.name.localizedStandardCompare(second.name) == .orderedAscending
+        }
+    }
+}

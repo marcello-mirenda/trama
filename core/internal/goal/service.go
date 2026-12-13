@@ -1,0 +1,401 @@
+package goal
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"log"
+	"strings"
+	"sync"
+	"time"
+
+	"trama/core/internal/repository"
+)
+
+var (
+	ErrInvalidPrompt = errors.New("invalid goal description")
+	ErrActiveGoal    = errors.New("the repository already has an active goal")
+	ErrUnknownGoal   = errors.New("unknown goal")
+	ErrClosedGoal    = errors.New("the goal is closed")
+	ErrReviewNeeded  = errors.New("a current, non-empty review is required")
+	ErrServiceClosed = errors.New("the goal service is shutting down")
+	ErrUnknownAgent  = errors.New("unknown agent")
+	ErrGoalRunning   = errors.New("the agent is still running")
+)
+
+const MaxPromptBytes = 4096
+
+type Runner interface {
+	Run(ctx context.Context, directory, prompt string, emit func(ActivityUpdate)) (string, error)
+}
+
+type Info struct {
+	ID            string        `json:"id"`
+	ProjectID     string        `json:"projectId"`
+	AgentID       string        `json:"agentId,omitempty"`
+	Prompt        string        `json:"prompt"`
+	Branch        string        `json:"branch"`
+	BaseCommit    string        `json:"baseCommit"`
+	State         string        `json:"state"`
+	Outcome       string        `json:"outcome"`
+	Summary       string        `json:"summary"`
+	Commit        string        `json:"commit,omitempty"`
+	Revision      string        `json:"revision,omitempty"`
+	Warning       string        `json:"warning,omitempty"`
+	CreatedAt     int64         `json:"createdAt"`
+	UpdatedAt     int64         `json:"updatedAt"`
+	Files         []File        `json:"files,omitempty"`
+	Verification  *Verification `json:"verification,omitempty"`
+	Activity      []Activity    `json:"activity,omitempty"`
+	StopRequested bool          `json:"stopRequested,omitempty"`
+}
+
+type Agent struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Available bool   `json:"available"`
+	Message   string `json:"message,omitempty"`
+}
+
+type ActivityUpdate struct {
+	Kind    string `json:"kind"`
+	Message string `json:"message"`
+}
+
+type Activity struct {
+	ID   int   `json:"id"`
+	Time int64 `json:"time"`
+	ActivityUpdate
+}
+
+type File struct {
+	Path   string `json:"path"`
+	Status string `json:"status"`
+}
+
+const (
+	running     = "running"
+	inReview    = "review"
+	accepted    = "accepted"
+	discarded   = "discarded"
+	interrupted = "interrupted"
+)
+
+type execution struct {
+	mu        sync.Mutex
+	info      Info
+	worktree  *repository.Worktree
+	key       string
+	reviewed  string
+	stop      context.CancelFunc
+	nextEvent int
+}
+
+type Service struct {
+	runner     Runner
+	mu         sync.Mutex
+	active     map[string]string
+	goals      map[string]*execution
+	starts     sync.WaitGroup
+	runs       sync.WaitGroup
+	closed     bool
+	dataRoot   string
+	runContext context.Context
+	stopRuns   context.CancelFunc
+}
+
+func New(runner Runner, dataRoot string) *Service {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Service{
+		runner: runner, dataRoot: dataRoot, active: make(map[string]string), goals: make(map[string]*execution),
+		runContext: ctx, stopRuns: cancel,
+	}
+}
+
+func (s *Service) Agents() []Agent {
+	_, err := resolveCodex()
+	codex := Agent{ID: "codex", Name: "Codex", Available: err == nil}
+	if err != nil {
+		codex.Message = "CLI di Codex non trovata. Installa Codex o indica il percorso con TRAMA_CODEX_PATH."
+	}
+	return []Agent{codex, {ID: "demo", Name: "Dimostrativo", Available: true}}
+}
+
+func (s *Service) Start(ctx context.Context, project *repository.Project, prompt, agentID string) (Info, error) {
+	prompt = strings.TrimSpace(prompt)
+	if prompt == "" || len(prompt) > MaxPromptBytes || strings.ContainsRune(prompt, 0) {
+		return Info{}, ErrInvalidPrompt
+	}
+	if agentID == "" {
+		agentID = "demo"
+	}
+	var runner Runner = s.runner
+	switch agentID {
+	case "demo":
+	case "codex":
+		codex, err := resolveCodex()
+		if err != nil {
+			return Info{}, err
+		}
+		runner = codex
+	default:
+		return Info{}, ErrUnknownAgent
+	}
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return Info{}, err
+	}
+	id := hex.EncodeToString(random[:])
+	key := project.RepositoryKey()
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return Info{}, ErrServiceClosed
+	}
+	if _, exists := s.active[key]; exists {
+		s.mu.Unlock()
+		return Info{}, ErrActiveGoal
+	}
+	s.active[key] = ""
+	s.starts.Add(1)
+	s.mu.Unlock()
+	defer s.starts.Done()
+
+	// Keep the goal discoverable even if the client loses the response.
+	ctx = context.WithoutCancel(ctx)
+	started := time.Now().UnixMilli()
+	worktree, err := project.CreateWorktree(ctx)
+	if err != nil {
+		s.mu.Lock()
+		delete(s.active, key)
+		s.mu.Unlock()
+		return Info{}, err
+	}
+	info := Info{
+		ID: id, ProjectID: project.ID(), AgentID: agentID, Prompt: prompt, Branch: worktree.Branch(), BaseCommit: worktree.BaseCommit(),
+		State: running, Outcome: running, Summary: "L’agente sta preparando la proposta.",
+		CreatedAt: started, UpdatedAt: time.Now().UnixMilli(),
+	}
+	s.record(&info)
+	runCtx, stop := context.WithCancel(s.runContext)
+	g := &execution{info: info, worktree: worktree, key: key, stop: stop}
+	s.mu.Lock()
+	s.goals[id] = g
+	s.active[key] = id
+	s.mu.Unlock()
+	if agentID == "demo" {
+		return s.run(runCtx, g, runner), nil
+	}
+	s.runs.Add(1)
+	go func() {
+		defer s.runs.Done()
+		s.run(runCtx, g, runner)
+	}()
+	return info, nil
+}
+
+func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
+	defer g.stop()
+	summary, err := runner.Run(ctx, g.worktree.Directory(), g.info.Prompt, func(update ActivityUpdate) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		g.addEvent(update)
+		s.record(&g.info)
+	})
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.info.State = inReview
+	g.info.Outcome = "completed"
+	g.info.Summary = summary
+	switch {
+	case errors.Is(ctx.Err(), context.Canceled):
+		g.info.Outcome = interrupted
+		g.info.Summary = "Esecuzione interrotta. Le modifiche già prodotte sono disponibili nella revisione."
+	case err != nil:
+		log.Printf("agente locale: %v", err)
+		g.info.Outcome = "failed"
+		g.info.Summary = "L’agente ha terminato con un errore. Puoi controllare le modifiche già prodotte."
+		var failure codexFailure
+		if errors.As(err, &failure) {
+			g.info.Summary = failure.Error()
+		}
+		g.addEvent(ActivityUpdate{Kind: "error", Message: g.info.Summary})
+	}
+	g.addEvent(ActivityUpdate{Kind: "status", Message: "Copia di lavoro pronta per la revisione."})
+	s.record(&g.info)
+	return g.info
+}
+
+func (g *execution) addEvent(update ActivityUpdate) {
+	const maxEvents = 80
+	g.nextEvent++
+	g.info.UpdatedAt = time.Now().UnixMilli()
+	if len(g.info.Activity) >= maxEvents {
+		g.info.Activity = g.info.Activity[1:]
+	}
+	g.info.Activity = append(g.info.Activity, Activity{ID: g.nextEvent, Time: g.info.UpdatedAt, ActivityUpdate: update})
+}
+
+func (s *Service) Cancel(id string) (Info, error) {
+	g, err := s.lookup(id)
+	if err != nil {
+		return Info{}, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.info.State == inReview {
+		return g.info, nil
+	}
+	if g.info.State != running {
+		return Info{}, ErrClosedGoal
+	}
+	if !g.info.StopRequested {
+		g.info.StopRequested = true
+		g.addEvent(ActivityUpdate{Kind: "status", Message: "Interruzione richiesta."})
+		g.stop()
+		s.record(&g.info)
+	}
+	return g.info, nil
+}
+
+func (s *Service) Active(project *repository.Project) *Info {
+	s.mu.Lock()
+	g := s.goals[s.active[project.RepositoryKey()]]
+	s.mu.Unlock()
+	if g == nil {
+		return nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if (g.info.State != running && g.info.State != inReview) || g.info.ProjectID != project.ID() {
+		return nil
+	}
+	info := g.info
+	return &info
+}
+
+func (s *Service) Review(ctx context.Context, id string) (repository.Proposal, error) {
+	g, err := s.lookup(id)
+	if err != nil {
+		return repository.Proposal{}, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.info.State == running {
+		return repository.Proposal{}, ErrGoalRunning
+	}
+	if g.info.State != inReview {
+		return repository.Proposal{}, ErrClosedGoal
+	}
+	g.reviewed = ""
+	proposal, err := g.worktree.Review(ctx)
+	if err == nil {
+		g.info.Revision = proposal.Revision
+		g.info.Files = make([]File, 0, len(proposal.Files))
+		for _, file := range proposal.Files {
+			g.info.Files = append(g.info.Files, File{Path: file.Path, Status: file.Status})
+		}
+		g.reviewed = proposal.Revision
+		s.record(&g.info)
+	}
+	return proposal, err
+}
+
+func (s *Service) Accept(ctx context.Context, id, revision string, confirmFailedTests bool) (Info, error) {
+	g, err := s.lookup(id)
+	if err != nil {
+		return Info{}, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.info.State == accepted && revision == g.reviewed {
+		return g.info, nil
+	}
+	if g.info.State != inReview {
+		return Info{}, ErrClosedGoal
+	}
+	if g.reviewed == "" || revision != g.reviewed || len(g.info.Files) == 0 {
+		return Info{}, ErrReviewNeeded
+	}
+	if verification := g.info.Verification; verification != nil && verification.Revision == revision && verification.Status != passed && !confirmFailedTests {
+		return Info{}, ErrConfirmTests
+	}
+	ctx = context.WithoutCancel(ctx)
+	commit, err := g.worktree.Accept(ctx, revision)
+	if err != nil {
+		return Info{}, err
+	}
+	g.info.Commit = commit
+	if err := g.worktree.Remove(ctx); err != nil {
+		log.Printf("pulizia worktree dopo accettazione: %v", err)
+		g.info.Warning = "Commit integrato. La copia di lavoro temporanea non è stata rimossa."
+	}
+	return s.finish(g, accepted), nil
+}
+
+func (s *Service) Discard(ctx context.Context, id string) (Info, error) {
+	g, err := s.lookup(id)
+	if err != nil {
+		return Info{}, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.info.State == discarded {
+		return g.info, nil
+	}
+	if g.info.State != inReview {
+		return Info{}, ErrClosedGoal
+	}
+	if err := g.worktree.Remove(context.WithoutCancel(ctx)); err != nil {
+		return Info{}, err
+	}
+	g.reviewed = ""
+	return s.finish(g, discarded), nil
+}
+
+func (s *Service) Close() {
+	s.mu.Lock()
+	s.closed = true
+	s.mu.Unlock()
+	s.stopRuns()
+	s.starts.Wait()
+	s.runs.Wait()
+	s.mu.Lock()
+	goals := make([]*execution, 0, len(s.goals))
+	for _, g := range s.goals {
+		goals = append(goals, g)
+	}
+	s.mu.Unlock()
+	for _, g := range goals {
+		g.mu.Lock()
+		if err := g.worktree.Remove(context.Background()); err != nil {
+			log.Printf("pulizia worktree alla chiusura: %v", err)
+		}
+		if g.info.State == inReview {
+			s.finish(g, interrupted)
+		} else {
+			s.record(&g.info)
+		}
+		g.mu.Unlock()
+	}
+}
+
+func (s *Service) lookup(id string) (*execution, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if g := s.goals[id]; g != nil {
+		return g, nil
+	}
+	return nil, ErrUnknownGoal
+}
+
+func (s *Service) finish(g *execution, state string) Info {
+	g.info.State = state
+	g.info.UpdatedAt = time.Now().UnixMilli()
+	s.record(&g.info)
+	s.mu.Lock()
+	delete(s.active, g.key)
+	s.mu.Unlock()
+	return g.info
+}

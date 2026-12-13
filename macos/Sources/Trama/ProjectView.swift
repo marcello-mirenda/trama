@@ -1,0 +1,128 @@
+import SwiftUI
+
+struct ProjectView: View {
+    @ObservedObject var workspace: Workspace
+    @State private var page: Page? = .overview
+    @State private var selectedTask: String?
+    @State private var showsGoal = false
+
+    private enum Page: String, CaseIterable, Identifiable {
+        case overview, tasks, files
+        var id: Self { self }
+
+        var label: String {
+            switch self {
+            case .overview: "Panoramica"
+            case .tasks: "Task"
+            case .files: "File"
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .overview: "square.grid.2x2"
+            case .tasks: "list.bullet.rectangle"
+            case .files: "folder"
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(Page.allCases, selection: $page) { item in
+                HStack {
+                    Label(item.label, systemImage: item.icon)
+                    Spacer(minLength: 4)
+                    if item == .tasks, !workspace.tasks.isEmpty {
+                        Text(workspace.tasks.count.formatted())
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    if item == .files, workspace.hasChanges {
+                        Image(systemName: "circle.fill").font(.system(size: 6))
+                            .accessibilityLabel("Modifiche non salvate")
+                    }
+                }
+                .tag(item)
+            }
+            .listStyle(.sidebar)
+            .disabled(workspace.project == nil)
+            .navigationTitle("Trama")
+            .navigationSplitViewColumnWidth(min: 155, ideal: 185, max: 220)
+        } detail: {
+            if let project = workspace.project {
+                switch page ?? .overview {
+                case .overview:
+                    DashboardView(project: project, tasks: workspace.tasks, busy: workspace.busy, openTask: showTask, goalAction: openGoal)
+                case .tasks:
+                    TaskHistoryView(workspace: workspace, selection: $selectedTask, openGoal: openGoal)
+                case .files:
+                    FileBrowserView(workspace: workspace)
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("Apri un progetto Git", systemImage: "folder")
+                } description: {
+                    Text("Consulta la struttura del progetto e tieni traccia di obiettivi, risultati e test.")
+                } actions: {
+                    Button("Scegli cartella") { workspace.request(.chooseProject) }
+                        .disabled(workspace.busy)
+                }
+            }
+        }
+        .navigationTitle(workspace.project.map { URL(fileURLWithPath: $0.root).lastPathComponent } ?? "Trama")
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button("Apri progetto", systemImage: "folder.badge.plus") { workspace.request(.chooseProject) }
+                    .disabled(workspace.busy)
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                if workspace.busy { ProgressView().controlSize(.small) }
+                Button("Aggiorna progetto", systemImage: "arrow.clockwise") { workspace.refresh() }
+                    .disabled(workspace.project == nil || workspace.busy)
+                if page == .files {
+                    Button("Salva file", systemImage: "square.and.arrow.down") { workspace.save() }
+                        .disabled(!workspace.hasChanges || workspace.busy)
+                }
+            }
+        }
+        .onChange(of: workspace.project?.id) {
+            page = .overview
+            selectedTask = nil
+        }
+        .sheet(isPresented: $showsGoal, onDismiss: selectLatestTask) { GoalView(workspace: workspace) }
+        .alert("Modifiche non salvate", isPresented: showDiscard, presenting: workspace.pendingAction) { action in
+            Button("Scarta modifiche", role: .destructive) { workspace.perform(action) }
+            Button("Annulla", role: .cancel) { workspace.pendingAction = nil }
+        } message: { _ in
+            Text("Le modifiche al file aperto verranno perse se prosegui.")
+        }
+        .alert("Operazione non riuscita", isPresented: showError) {
+            Button("OK") { workspace.errorMessage = nil }
+        } message: {
+            Text(workspace.errorMessage ?? "")
+        }
+    }
+
+    private func openGoal() {
+        if workspace.goal?.state.isOpen != true { workspace.newGoal() }
+        showsGoal = true
+    }
+
+    private func showTask(_ id: String) {
+        selectedTask = id
+        page = .tasks
+    }
+
+    private func selectLatestTask() {
+        if let goal = workspace.goal { showTask(goal.id) }
+    }
+
+    private var showDiscard: Binding<Bool> {
+        Binding(get: { workspace.pendingAction != nil }, set: { if !$0 { workspace.pendingAction = nil } })
+    }
+
+    private var showError: Binding<Bool> {
+        Binding(get: { workspace.errorMessage != nil }, set: { if !$0 { workspace.errorMessage = nil } })
+    }
+}

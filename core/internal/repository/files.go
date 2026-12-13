@@ -1,0 +1,136 @@
+package repository
+
+import (
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"io"
+	"os"
+	"path"
+	"strings"
+	"syscall"
+	"unicode/utf8"
+)
+
+const MaxFileBytes = 2 * 1024 * 1024
+
+var (
+	ErrUnsupportedFile = errors.New("not a regular UTF-8 text file")
+	ErrFileTooLarge    = errors.New("file is too large")
+	ErrFileChanged     = errors.New("file content has changed")
+)
+
+type Document struct {
+	Content string `json:"content"`
+	Version string `json:"version"`
+}
+
+func (p *Project) ReadFile(name string) (Document, error) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	root, err := os.OpenRoot(p.root)
+	if err != nil {
+		return Document{}, err
+	}
+	defer root.Close()
+	document, _, err := readDocument(root, name)
+	return document, err
+}
+
+func (p *Project) SaveFile(name, version, content string) (Document, error) {
+	if err := validateContent([]byte(content)); err != nil {
+		return Document{}, err
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	root, err := os.OpenRoot(p.root)
+	if err != nil {
+		return Document{}, err
+	}
+	defer root.Close()
+	current, mode, err := readDocument(root, name)
+	if err != nil {
+		return Document{}, err
+	}
+	if current.Version != version {
+		return Document{}, ErrFileChanged
+	}
+	if current.Content == content {
+		return current, nil
+	}
+
+	var random [16]byte
+	if _, err := rand.Read(random[:]); err != nil {
+		return Document{}, err
+	}
+	temporary := path.Join(path.Dir(name), ".trama-"+hex.EncodeToString(random[:]))
+	file, err := root.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return Document{}, err
+	}
+	defer root.Remove(temporary)
+	_, writeErr := file.WriteString(content)
+	modeErr := file.Chmod(mode.Perm())
+	if err := errors.Join(writeErr, modeErr, file.Close()); err != nil {
+		return Document{}, err
+	}
+	latest, latestMode, err := readDocument(root, name)
+	if err != nil {
+		return Document{}, err
+	}
+	if latest.Version != version || latestMode != mode {
+		return Document{}, ErrFileChanged
+	}
+	if err := root.Rename(temporary, name); err != nil {
+		return Document{}, err
+	}
+	return Document{Content: content, Version: digest([]byte(content))}, nil
+}
+
+func readDocument(root *os.Root, name string) (Document, os.FileMode, error) {
+	if err := validatePath(name); err != nil {
+		return Document{}, 0, err
+	}
+	var current string
+	for part := range strings.SplitSeq(name, "/") {
+		current = path.Join(current, part)
+		info, err := root.Lstat(current)
+		if err != nil {
+			return Document{}, 0, err
+		}
+		if (current == name && !info.Mode().IsRegular()) || (current != name && !info.IsDir()) {
+			return Document{}, 0, ErrUnsupportedFile
+		}
+	}
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return Document{}, 0, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return Document{}, 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return Document{}, 0, ErrUnsupportedFile
+	}
+	content, err := io.ReadAll(io.LimitReader(file, MaxFileBytes+1))
+	if err != nil {
+		return Document{}, 0, err
+	}
+	if err := validateContent(content); err != nil {
+		return Document{}, 0, err
+	}
+	return Document{Content: string(content), Version: digest(content)}, info.Mode(), nil
+}
+
+func validateContent(content []byte) error {
+	if len(content) > MaxFileBytes {
+		return ErrFileTooLarge
+	}
+	if !utf8.Valid(content) || bytes.IndexByte(content, 0) != -1 {
+		return ErrUnsupportedFile
+	}
+	return nil
+}

@@ -1,0 +1,205 @@
+package repository
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+)
+
+var (
+	ErrNotRepository  = errors.New("not a Git working tree")
+	ErrUnknownProject = errors.New("unknown project")
+	ErrInvalidPath    = errors.New("invalid project path")
+)
+
+type Snapshot struct {
+	ID     string   `json:"id"`
+	Root   string   `json:"root"`
+	Branch string   `json:"branch"`
+	Dirty  bool     `json:"dirty"`
+	Files  []string `json:"files"`
+}
+
+type Service struct {
+	mu       sync.RWMutex
+	projects map[string]*Project
+}
+
+func NewService() *Service {
+	return &Service{projects: make(map[string]*Project)}
+}
+
+type Project struct {
+	id        string
+	root      string
+	commonDir string
+	mu        sync.RWMutex
+}
+
+func (p *Project) ID() string { return p.id }
+
+func (p *Project) RepositoryKey() string { return p.commonDir }
+
+func (s *Service) Open(ctx context.Context, directory string) (Snapshot, error) {
+	if !filepath.IsAbs(directory) {
+		return Snapshot{}, ErrInvalidPath
+	}
+	root, err := git(ctx, directory, "rev-parse", "--show-toplevel")
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return Snapshot{}, ErrNotRepository
+		}
+		return Snapshot{}, err
+	}
+	canonical, err := filepath.EvalSymlinks(strings.TrimSuffix(root, "\n"))
+	if err != nil {
+		return Snapshot{}, err
+	}
+	id := digest([]byte(canonical))
+	commonDir, err := commonGitDir(ctx, canonical)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	s.mu.Lock()
+	project := s.projects[id]
+	if project == nil {
+		project = &Project{id: id, root: canonical, commonDir: commonDir}
+		s.projects[id] = project
+	}
+	s.mu.Unlock()
+	return project.Snapshot(ctx)
+}
+
+func (s *Service) Project(id string) (*Project, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if project := s.projects[id]; project != nil {
+		return project, nil
+	}
+	return nil, ErrUnknownProject
+}
+
+func (p *Project) Snapshot(ctx context.Context) (Snapshot, error) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	snapshot := Snapshot{ID: p.id, Root: p.root, Files: []string{}}
+	status, err := git(ctx, p.root, "status", "--porcelain=v2", "--branch", "-z")
+	if err != nil {
+		return Snapshot{}, err
+	}
+	for record := range strings.SplitSeq(status, "\x00") {
+		if branch, found := strings.CutPrefix(record, "# branch.head "); found {
+			snapshot.Branch = branch
+		}
+		if record != "" && !strings.HasPrefix(record, "# ") {
+			snapshot.Dirty = true
+			break
+		}
+	}
+
+	paths, err := git(ctx, p.root, "ls-files", "--cached", "--others", "--exclude-standard", "--deduplicate", "-z")
+	if err != nil {
+		return Snapshot{}, err
+	}
+	root, err := os.OpenRoot(p.root)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	defer root.Close()
+	for path := range strings.SplitSeq(paths, "\x00") {
+		if validatePath(path) != nil {
+			continue
+		}
+		info, err := root.Lstat(path)
+		if err == nil && info.Mode().IsRegular() {
+			snapshot.Files = append(snapshot.Files, path)
+		}
+	}
+	sort.Strings(snapshot.Files)
+	return snapshot, nil
+}
+
+func git(ctx context.Context, directory string, args ...string) (string, error) {
+	return gitOutput(ctx, directory, 0, args...)
+}
+
+func gitOutput(ctx context.Context, directory string, limit int, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", append([]string{"--no-optional-locks", "-c", "core.fsmonitor=false"}, args...)...)
+	cmd.Dir = directory
+	for _, entry := range cmd.Environ() {
+		if !strings.HasPrefix(entry, "GIT_") {
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	if limit > 0 {
+		output := limitedOutput{remaining: limit}
+		cmd.Stdout = &output
+		err := cmd.Run()
+		if output.exceeded {
+			return "", ErrProposalTooLarge
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return output.buffer.String(), err
+	}
+	output, err := cmd.Output()
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	return string(output), err
+}
+
+type limitedOutput struct {
+	buffer    bytes.Buffer
+	remaining int
+	exceeded  bool
+}
+
+func (w *limitedOutput) Write(p []byte) (int, error) {
+	if len(p) > w.remaining {
+		w.exceeded = true
+		return 0, ErrProposalTooLarge
+	}
+	w.remaining -= len(p)
+	return w.buffer.Write(p)
+}
+
+func commonGitDir(ctx context.Context, directory string) (string, error) {
+	result, err := git(ctx, directory, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(strings.TrimSuffix(result, "\n"))
+}
+
+func validatePath(path string) error {
+	if path == "." || !fs.ValidPath(path) || !utf8.ValidString(path) || strings.ContainsRune(path, 0) {
+		return ErrInvalidPath
+	}
+	for part := range strings.SplitSeq(path, "/") {
+		if strings.EqualFold(part, ".git") {
+			return ErrInvalidPath
+		}
+	}
+	return nil
+}
+
+func digest(content []byte) string {
+	sum := sha256.Sum256(content)
+	return hex.EncodeToString(sum[:])
+}
