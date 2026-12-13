@@ -64,7 +64,7 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		"exec", "--sandbox", "workspace-write", "--ignore-user-config", "--ephemeral", "--color", "never", "--json", "--cd", directory, "-")
 	cmd.Dir = directory
 	cmd.Env = append(cmd.Environ(), "TMPDIR="+scratch)
-	cmd.Stdin = strings.NewReader("Lavora in questa copia di lavoro. Lascia le modifiche sul disco senza creare commit o fare push: Trama le mostrerà in revisione. Riassumi le modifiche e i test effettivamente eseguiti.\n\nObiettivo:\n" + prompt)
+	cmd.Stdin = strings.NewReader("Work in this worktree. Leave the changes uncommitted for review and do not push. Write progress updates and the final summary in English. Summarize the changes and the tests you actually ran.\n\nObjective:\n" + prompt)
 	stderr := &testOutput{}
 	cmd.Stderr = stderr
 	stdout, err := cmd.StdoutPipe()
@@ -73,7 +73,7 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 	}
 	if err := cmd.Start(); err != nil {
 		_ = stdout.Close()
-		return "", fmt.Errorf("avvio di Codex: %w", err)
+		return "", fmt.Errorf("start Codex: %w", err)
 	}
 	stream, readErr := readCodex(stdout, directory, emit)
 	if readErr != nil {
@@ -81,13 +81,13 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 	}
 	waitErr := cmd.Wait()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return "", codexFailure("Codex ha raggiunto il limite di tempo dell’esecuzione.")
+		return "", codexFailure("Codex reached the run time limit.")
 	}
 	if readErr != nil || waitErr != nil || stream.failed || !stream.completed {
 		return "", codexError(stream.diagnostic + "\n" + stderr.buffer.String())
 	}
 	if stream.finalMessage == "" {
-		return "Codex ha terminato. Controlla il diff e i test nella revisione.", nil
+		return "Codex finished. Review the diff and test results.", nil
 	}
 	return stream.finalMessage, nil
 }
@@ -100,15 +100,15 @@ func codexError(diagnostic string) error {
 	text := strings.ToLower(diagnostic)
 	switch {
 	case strings.Contains(text, "unauthorized"), strings.Contains(text, "not logged in"), strings.Contains(text, "token refresh"), strings.Contains(text, "401"):
-		return codexFailure("La sessione Codex richiede un nuovo accesso. Esegui `codex login` e riprova.")
+		return codexFailure("Sign in to Codex by running `codex login`, then try again.")
 	case strings.Contains(text, "usage limit"), strings.Contains(text, "rate limit"), strings.Contains(text, "quota"), strings.Contains(text, "429"):
-		return codexFailure("Codex ha segnalato un limite di utilizzo. Riprova quando il servizio sarà disponibile.")
+		return codexFailure("Codex reached a usage limit. Try again when usage is available.")
 	case strings.Contains(text, "unexpected argument"), strings.Contains(text, "unrecognized subcommand"), strings.Contains(text, "invalid value"):
-		return codexFailure("La CLI di Codex non supporta le opzioni richieste da Trama. Aggiorna la CLI e riprova.")
+		return codexFailure("This version of the Codex CLI does not support Trama's options. Update the CLI and try again.")
 	case strings.Contains(text, "connection"), strings.Contains(text, "disconnected"), strings.Contains(text, "network"):
-		return codexFailure("Codex non è riuscito a completare la connessione. Controlla la rete e riprova.")
+		return codexFailure("Codex could not connect. Check your network connection and try again.")
 	default:
-		return codexFailure("Codex ha terminato con un errore. Puoi controllare nel diff le modifiche già prodotte.")
+		return codexFailure("Codex encountered an error. Review the diff for changes made so far.")
 	}
 }
 
@@ -171,7 +171,7 @@ func readCodex(input io.Reader, directory string, emit func(ActivityUpdate)) (co
 func (stream *codexStream) consume(event codexEvent, roots []string, emit func(ActivityUpdate)) {
 	switch event.Type {
 	case "turn.started":
-		emit(ActivityUpdate{Kind: "status", Message: "Codex ha iniziato a lavorare."})
+		emit(ActivityUpdate{Kind: "status", Message: "Codex started working."})
 	case "turn.completed":
 		stream.completed = true
 	case "turn.failed":

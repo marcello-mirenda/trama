@@ -8,12 +8,12 @@ struct GoalInfo: Decodable, Identifiable {
 
         var label: String {
             switch self {
-            case .running: "In esecuzione"
-            case .review: "In revisione"
-            case .queued: "Da integrare"
-            case .accepted: "Integrato"
-            case .discarded: "Scartato"
-            case .interrupted: "Interrotto"
+            case .running: "Running"
+            case .review: "In review"
+            case .queued: "Ready to merge"
+            case .accepted: "Merged"
+            case .discarded: "Discarded"
+            case .interrupted: "Interrupted"
             }
         }
 
@@ -51,7 +51,7 @@ struct GoalInfo: Decodable, Identifiable {
     let stopRequested: Bool?
 
     var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
-    var agentName: String { agentId == "codex" ? "Codex" : "Dimostrativo" }
+    var agentName: String { agentId == "codex" ? "Codex" : "Demo" }
 }
 
 struct AgentOption: Decodable, Identifiable {
@@ -67,12 +67,12 @@ struct GoalActivity: Decodable, Identifiable, Equatable {
 
         var label: String {
             switch self {
-            case .running: "In corso"
-            case .succeeded: "Riuscito"
-            case .failed: "Fallito"
-            case .finished: "Terminato"
-            case .interrupted: "Interrotto"
-            case .unknown: "Esito non rilevato"
+            case .running: "In progress"
+            case .succeeded: "Succeeded"
+            case .failed: "Failed"
+            case .finished: "Finished"
+            case .interrupted: "Interrupted"
+            case .unknown: "Result unavailable"
             }
         }
     }
@@ -95,8 +95,7 @@ struct GoalActivity: Decodable, Identifiable, Equatable {
     var failed: Bool {
         if state == .failed || kind == "error" { return true }
         guard state == nil, kind == "command", message.hasSuffix("."),
-              let code = message.dropLast().split(separator: " ").last.flatMap({ Int($0) }),
-              message.hasPrefix("Comando terminato con codice ") else { return false }
+              let code = message.dropLast().split(separator: " ").last.flatMap({ Int($0) }) else { return false }
         return code != 0
     }
 
@@ -118,10 +117,10 @@ struct Verification: Decodable {
 
         var label: String {
             switch self {
-            case .passed: "Superati"
-            case .failed: "Falliti"
-            case .timedOut: "Tempo scaduto"
-            case .interrupted: "Interrotti"
+            case .passed: "Passed"
+            case .failed: "Failed"
+            case .timedOut: "Timed out"
+            case .interrupted: "Interrupted"
             }
         }
     }
@@ -160,10 +159,10 @@ struct ChangedFile: Decodable, Identifiable {
 
 private func diffStatusLabel(_ status: String) -> String {
     switch status {
-    case "A": "Aggiunto"
-    case "M": "Modificato"
-    case "D": "Eliminato"
-    case "T": "Tipo cambiato"
+    case "A": "Added"
+    case "M": "Modified"
+    case "D": "Deleted"
+    case "T": "Type changed"
     default: status
     }
 }

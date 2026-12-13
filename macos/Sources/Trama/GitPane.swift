@@ -45,11 +45,11 @@ struct GitPane: View {
         .onChange(of: commits.map(\.hash), initial: true) {
             if !commits.contains(where: { $0.hash == selectedCommit }) { selectedCommit = commits.first?.hash }
         }
-        .alert("Integrare la proposta?", isPresented: showMerge, presenting: mergeBranch) { branch in
-            Button("Annulla", role: .cancel) {}
-            Button("Esegui merge") { workspace.mergeBranch(branch) }
+        .alert("Merge the proposal?", isPresented: showMerge, presenting: mergeBranch) { branch in
+            Button("Cancel", role: .cancel) {}
+            Button("Merge proposal") { workspace.mergeBranch(branch) }
         } message: { branch in
-            Text("Trama integrerà il commit revisionato di \(branch.branch) in \(branch.target).")
+            Text("Trama will merge the reviewed commit from \(branch.branch) into \(branch.target).")
         }
     }
 
@@ -57,23 +57,23 @@ struct GitPane: View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 12) {
                 if showsProjectFiles {
-                    Button("Torna al repository", systemImage: "chevron.left") { showsProjectFiles = false }
+                    Button("Back to Repository", systemImage: "chevron.left") { showsProjectFiles = false }
                 }
-                Text(showsProjectFiles ? "File del progetto" : "Repository")
+                Text(showsProjectFiles ? "Project Files" : "Repository")
                     .font(.title2.weight(.semibold)).lineLimit(1)
                 Spacer(minLength: 4)
                 if !showsProjectFiles {
-                    Label(project.branch == "(detached)" ? "HEAD staccato" : project.branch, systemImage: "arrow.triangle.branch")
+                    Label(project.branch == "(detached)" ? "Detached HEAD" : project.branch, systemImage: "arrow.triangle.branch")
                         .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                         .truncationMode(.middle).help(project.branch)
                     Button {
                         showsProjectFiles = true
                     } label: {
                         HStack(spacing: 5) {
-                            Label("File del progetto", systemImage: "folder")
+                            Label("Project Files", systemImage: "folder")
                             if workspace.hasChanges {
                                 Circle().fill(.orange).frame(width: 6, height: 6)
-                                    .accessibilityLabel("Modifiche non salvate")
+                                    .accessibilityLabel("Unsaved changes")
                             }
                         }
                     }
@@ -91,9 +91,9 @@ struct GitPane: View {
 
     private var revisions: some View {
         VStack(spacing: 0) {
-            Picker("Cronologia Git", selection: $tab) {
-                Text("Branch (\(branches.count))").tag(GitPaneTab.branches)
-                Text("Commit").tag(GitPaneTab.commits)
+            Picker("Git history", selection: $tab) {
+                Text("Branches (\(branches.count))").tag(GitPaneTab.branches)
+                Text("Commits").tag(GitPaneTab.commits)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -107,9 +107,9 @@ struct GitPane: View {
 
     @ViewBuilder private var branchList: some View {
         if project.proposals == nil {
-            emptyList("Branch non disponibili")
+            emptyList("Branches unavailable")
         } else if branches.isEmpty {
-            emptyList("Nessun branch dei task")
+            emptyList("No task branches")
         } else {
             List(branches, selection: $selectedBranch) { branch in
                 VStack(alignment: .leading, spacing: 4) {
@@ -122,15 +122,15 @@ struct GitPane: View {
                 .tag(branch.id)
             }
             .listStyle(.plain)
-            .accessibilityLabel("Branch dei task")
+            .accessibilityLabel("Task branches")
         }
     }
 
     @ViewBuilder private var commitList: some View {
         if project.commits == nil {
-            emptyList("Cronologia non disponibile")
+            emptyList("History unavailable")
         } else if commits.isEmpty {
-            emptyList("Nessun commit")
+            emptyList("No commits")
         } else {
             List(commits, id: \.hash, selection: $selectedCommit) { commit in
                 VStack(alignment: .leading, spacing: 4) {
@@ -145,7 +145,7 @@ struct GitPane: View {
                 .tag(commit.hash)
             }
             .listStyle(.plain)
-            .accessibilityLabel("Commit del ramo aperto")
+            .accessibilityLabel("Current branch commits")
         }
     }
 
@@ -169,16 +169,16 @@ struct GitPane: View {
     @ViewBuilder private var emptyPreview: some View {
         if tab == .branches && branches.isEmpty {
             ContentUnavailableView {
-                Label("Nessun branch da visualizzare", systemImage: "arrow.triangle.branch")
+                Label("No branches to display", systemImage: "arrow.triangle.branch")
             } description: {
-                if project.proposals != nil { Text("I branch compaiono qui dopo l’accettazione dei task.") }
+                if project.proposals != nil { Text("Branches appear here as you accept task proposals.") }
             } actions: {
-                if !commits.isEmpty { Button("Mostra commit") { tab = .commits } }
+                if !commits.isEmpty { Button("Show commits") { tab = .commits } }
             }
         } else if tab == .commits && commits.isEmpty {
-            ContentUnavailableView("Cronologia senza commit da visualizzare", systemImage: "clock")
+            ContentUnavailableView("No commits to display", systemImage: "clock")
         } else {
-            ContentUnavailableView(tab == .branches ? "Seleziona un branch" : "Seleziona un commit", systemImage: "doc.text.magnifyingglass")
+            ContentUnavailableView(tab == .branches ? "Select a branch" : "Select a commit", systemImage: "doc.text.magnifyingglass")
         }
     }
 
@@ -193,7 +193,7 @@ struct GitPane: View {
                 }
                 Spacer(minLength: 0)
                 if branch.status == .missing {
-                    Button("Ripristina") { workspace.restoreBranch(branch) }
+                    Button("Restore") { workspace.restoreBranch(branch) }
                         .disabled(workspace.busy)
                 } else if branch.status != .merged {
                     Button("Merge") { mergeBranch = branch }
@@ -201,10 +201,10 @@ struct GitPane: View {
                         .disabled(branch.status != .ready || workspace.busy || workspace.hasChanges || project.dirty)
                 }
                 Menu {
-                    Button("Copia nome del branch") { copy(branch.branch) }
-                    Button("Copia hash del commit") { copy(branch.commit) }
+                    Button("Copy branch name") { copy(branch.branch) }
+                    Button("Copy commit hash") { copy(branch.commit) }
                 } label: {
-                    Label("Azioni branch", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
+                    Label("Branch actions", systemImage: "ellipsis.circle").labelStyle(.iconOnly)
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
@@ -230,8 +230,8 @@ struct GitPane: View {
                 .font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            Button("Copia hash", systemImage: "doc.on.doc") { copy(commit.hash) }
-                .labelStyle(.iconOnly).help("Copia hash del commit")
+            Button("Copy hash", systemImage: "doc.on.doc") { copy(commit.hash) }
+                .labelStyle(.iconOnly).help("Copy commit hash")
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,8 +248,8 @@ struct GitPane: View {
 
     private func branchStatus(_ branch: GitProposalBranch) -> String {
         if branch.status == .ready {
-            if workspace.hasChanges { return "Salva o scarta il testo aperto prima del merge." }
-            if project.dirty { return "Il ramo di destinazione contiene modifiche locali." }
+            if workspace.hasChanges { return "Save or discard your file edits before merging." }
+            if project.dirty { return "The target branch has local changes." }
         }
         return branch.status.label
     }
@@ -291,20 +291,20 @@ private struct GitDiffPreview: View {
         Group {
             if let proposal {
                 if proposal.files.isEmpty {
-                    ContentUnavailableView("Nessun file modificato", systemImage: "doc.text")
+                    ContentUnavailableView("No files changed", systemImage: "doc.text")
                 } else {
                     DiffFilesView(files: proposal.files, layout: .inline)
                 }
             } else if let error {
                 ContentUnavailableView {
-                    Label("Diff non disponibile", systemImage: "exclamationmark.triangle")
+                    Label("Diff unavailable", systemImage: "exclamationmark.triangle")
                 } description: {
                     Text(error)
                 } actions: {
-                    Button("Riprova") { attempt += 1 }
+                    Button("Try again") { attempt += 1 }
                 }
             } else {
-                ProgressView("Caricamento del diff…").controlSize(.small)
+                ProgressView("Loading diff…").controlSize(.small)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

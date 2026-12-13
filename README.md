@@ -1,54 +1,54 @@
 # Trama
 
-Trama è un’app macOS per seguire il lavoro su un repository Git locale. La panoramica raccoglie le informazioni sul progetto e lo storico dei task. Ogni task parte da un obiettivo e può produrre una proposta da rivedere e integrare nel ramo di partenza.
+Trama is a macOS app for working with a local Git repository. The overview brings together project information and task history. A task starts with an objective and can produce a proposal for review and integration into its original branch.
 
-Da **Repository → File del progetto** puoi aprire l’editor per file UTF-8 fino a 2 MiB. L’editor conserva il testo in caso di conflitto con una modifica su disco. Un task può usare Codex per produrre una proposta in un worktree temporaneo. Trama mostra l’attività e il diff per file e permette di accettare o scartare l’intera proposta.
+Open **Repository → Project Files** to edit UTF-8 files up to 2 MiB. The editor preserves your text if a disk change causes a save conflict. Codex can work on a task in a temporary worktree. Trama shows activity and per-file diffs so you can accept or discard the proposal as a whole.
 
-## Avvio in sviluppo
+## Development setup
 
-Servono macOS 14 o successivo, gli strumenti da riga di comando Apple con Swift 5.9 o successivo, Git e Go 1.25 o successivo. Lo script assembla un bundle locale per l’architettura della macchina.
+You need macOS 14 or later, the Apple command-line tools with Swift 5.9 or later, Git, and Go 1.25 or later. The build script assembles a local app bundle for your machine's architecture.
 
 ```sh
 ./scripts/build-app.sh
 open build/Trama.app
 ```
 
-In Trama usa **Apri progetto** (⌘O) e scegli una cartella all’interno di un repository Git. La prima apertura genera `Analisi.md` a partire da README, struttura, manifest e convenzioni di test rilevate localmente. Le aperture successive ricaricano il Markdown salvato. **Mostra Markdown** lo rivela nel Finder. Puoi consultare o modificare i file con **File del progetto** e salvare con ⌘S.
+In Trama, choose **Open Project** (⌘O) and select a folder inside a Git repository. On first open, Trama creates `Analysis.md` from the README, directory structure, manifests, and test conventions it detects locally. Later opens reload the saved Markdown. **Show Markdown** reveals the document in Finder. Use **Project Files** to browse or edit files and ⌘S to save.
 
-Per provare una proposta, apri un ramo con almeno un commit e con il repository pulito. Scegli **Nuovo task**, seleziona **Codex**, scrivi la richiesta e premi **Avvia task**. Puoi seguire l’attività e interrompere l’agente conservando le modifiche già prodotte per la revisione. Nella scheda **Test** puoi eseguire un comando nella copia di lavoro temporanea e consultare esito e log. **Accetta su branch** crea un commit revisionato su un branch locale `trama/<id>` usando il nome e l’email configurati in Git. **Scarta proposta** rimuove il worktree.
+To try a proposal, check out a branch with at least one commit and a clean worktree. Choose **New task**, select **Codex**, enter your request, and click **Start task**. You can follow the activity and stop the agent while keeping changes made so far for review. In **Tests**, you can run a command in the temporary worktree and inspect its result and log. **Accept to branch** creates a commit containing the reviewed changes on a local `trama/<id>` branch using your Git name and email. **Discard proposal** removes the worktree.
 
-In **Repository** trovi il log dei commit del ramo aperto e i branch dei task, compresi quelli già integrati. Seleziona un branch o un commit per vedere subito il diff nel pannello accanto. Nello stesso pannello puoi copiare l’hash, ripristinare un branch della coda cancellato fuori dall’app e avviare il merge quando il ramo di destinazione è aperto e pulito. Se il ramo è avanzato dopo l’avvio del task, Trama verifica il merge a tre vie prima di aggiornare la copia di lavoro. In caso di conflitti, le modifiche restano sul branch di proposta. [Git merge-tree](https://git-scm.com/docs/git-merge-tree).
+**Repository** shows commits on the current branch and branches created for tasks, including branches already merged. Select a branch or commit to see its diff in the adjacent pane. You can copy the hash, restore a proposal branch deleted outside the app, or merge into the target branch when it is checked out and clean. If the branch has advanced since the task started, Trama checks the three-way merge before updating the worktree. When a conflict occurs, the changes stay on the proposal branch. [Git merge-tree](https://git-scm.com/docs/git-merge-tree).
 
-Trama usa la CLI Codex installata, inclusa quella distribuita con l’app ChatGPT per macOS. Usa `codex login` se la CLI richiede l’accesso. `TRAMA_CODEX_PATH` permette di indicare il percorso assoluto di un’altra CLI. Codex lavora con il sandbox `workspace-write`, senza accesso di rete per i comandi da lui avviati e senza richieste interattive di approvazione. L’agente **Dimostrativo** resta selezionabile per provare il ciclo Git localmente. [Modalità non interattiva di Codex](https://learn.chatgpt.com/docs/non-interactive-mode), [configurazione del sandbox Codex](https://learn.chatgpt.com/docs/config-file/config-reference).
+Trama uses the installed Codex CLI, including the version distributed with the ChatGPT app for macOS. Run `codex login` if the CLI needs you to sign in. Set `TRAMA_CODEX_PATH` to the absolute path of another CLI executable. Codex runs in the `workspace-write` sandbox with network access and interactive approvals disabled for agent commands. Select the **Demo** agent to exercise the Git workflow locally. [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode), [Codex sandbox configuration](https://learn.chatgpt.com/docs/config-file/config-reference).
 
-La scheda **Attività** mette in evidenza i messaggi di Codex, i file aggiornati, le verifiche riconosciute e gli errori. Una voce per comando mostra lo stato e, quando disponibile, l’esito. I comandi di supporto si consultano nei gruppi espandibili. I log completi delle verifiche avviate da Trama restano nella scheda **Test**.
+**Activity** highlights Codex messages, changed files, recognized checks, and errors. Each command has one entry for its status and result when available. Expand a background command group to inspect the individual entries. Full logs for checks started from Trama are available in **Tests**.
 
-L’analisi e lo storico dei task sono salvati in `~/Library/Application Support/Trama/Projects/<id-progetto>/`, fuori dal repository. Lo storico conserva obiettivo, riepilogo, file coinvolti, commit e ultimo risultato di test con log. `TRAMA_DATA_DIR` permette di scegliere una radice diversa in sviluppo.
+Trama saves project analysis and task history under `~/Library/Application Support/Trama/Projects/<project-id>/`, outside the repository. History includes the objective, summary, affected files, commit, and latest test result with its log. Set `TRAMA_DATA_DIR` to use a different data directory during development.
 
 ```sh
 cd core
 go test ./...
 ```
 
-## Struttura
+## Project structure
 
-| Percorso | Responsabilità |
+| Path | Responsibility |
 | --- | --- |
-| `core/cmd/tramad` | Processo figlio, handshake e listener HTTP su `127.0.0.1` con porta effimera |
-| `core/internal/api` | API JSON autenticata con un token casuale per avvio |
-| `core/internal/repository` | File del progetto, worktree, diff e integrazione Git |
-| `core/internal/analysis` | Prima analisi locale e riapertura del Markdown |
-| `core/internal/goal` | Task, adapter Codex, agente dimostrativo, archivio e verifica |
-| `macos/Sources/Trama` | App SwiftUI, documento aperto, gestione del processo e client HTTP |
+| `core/cmd/tramad` | Child process, handshake, and HTTP listener on an ephemeral port at `127.0.0.1` |
+| `core/internal/api` | JSON API authenticated with a per-launch random token |
+| `core/internal/repository` | Project files, worktrees, diffs, and Git integration |
+| `core/internal/analysis` | Initial local analysis and loading the saved Markdown |
+| `core/internal/goal` | Tasks, Codex adapter, demo agent, archive, and verification |
+| `macos/Sources/Trama` | SwiftUI app, open document, process management, and HTTP client |
 
-L’app passa il token a `tramad` via pipe e riceve la porta da stdout. Gli endpoint del progetto sono `POST /v1/projects/open`, `GET /v1/projects/{id}` e `GET`/`PUT /v1/projects/{id}/files?path=…`. Il `PUT` richiede la versione del contenuto letto e risponde con `409` se il file è cambiato. L’albero include file regolari tracciati e file non tracciati che Git non ignora.
+The app sends the token to `tramad` through a pipe and reads the port from stdout. The project endpoints are `POST /v1/projects/open`, `GET /v1/projects/{id}`, and `GET` or `PUT /v1/projects/{id}/files?path=…`. The `PUT` requires the version of the content you read and returns `409` if the file changed. The file tree includes tracked regular files and untracked regular files that Git does not ignore.
 
-Il ciclo della proposta usa `GET /v1/agents`, `POST /v1/goals`, `GET /v1/goals/{id}/diff` e `POST /v1/goals/{id}/cancel`, `/verify`, `/accept` o `/discard`. La UI raccoglie gli aggiornamenti di Codex mentre il processo lavora e li archivia come attività del task. Go conserva al massimo un obiettivo aperto per repository e crea il worktree temporaneo con `HEAD` staccato. All’accettazione ricostruisce l’albero mostrato in revisione e crea atomicamente il branch e un riferimento Git al commit esatto. Le azioni per il diff e il merge sono esposte sotto `/v1/projects/{id}/proposals/{proposal}`. I test sono associati all’albero effettivamente verificato. Alla chiusura normale il servizio rimuove i worktree ancora aperti e conserva i task come interrotti. [Git worktree](https://git-scm.com/docs/git-worktree), [Git update-ref](https://git-scm.com/docs/git-update-ref).
+The proposal workflow uses `GET /v1/agents`, `POST /v1/goals`, `GET /v1/goals/{id}/diff`, and `POST /v1/goals/{id}/cancel`, `/verify`, `/accept`, or `/discard`. The UI collects updates while Codex runs and archives them with the task. The Go service allows one open task per repository and creates its temporary worktree with a detached HEAD. On acceptance, it reconstructs the reviewed tree and atomically creates the branch and a Git ref to the exact commit. Proposal diff and merge actions are available under `/v1/projects/{id}/proposals/{proposal}`. Test results are tied to the tree that was actually tested. On normal shutdown, the service removes open worktrees and records their tasks as interrupted. [Git worktree](https://git-scm.com/docs/git-worktree), [Git update-ref](https://git-scm.com/docs/git-update-ref).
 
-## Analisi dell’MVP
+## MVP design notes
 
-- **Accettazione e merge sono due operazioni.** I test confrontano l’albero del branch con quello mostrato in revisione e verificano che accettare lasci intatti `HEAD` e i file del ramo aperto. Coprono anche il merge di più proposte partite dallo stesso commit e il blocco sicuro quando le modifiche sono incompatibili.
-- **La timeline e la revisione hanno fonti distinte.** Gli eventi normalizzati raccontano l’attività. Il diff deriva dallo stato del worktree rispetto alla base, anche quando il provider tace o termina con errore. Un’unica transizione alla revisione con esito `completed`, `interrupted` o `failed` rende disponibili le modifiche parziali senza ambiguità. Quando entra SQLite, conviene salvare gli eventi prima di pubblicarli via SSE e assegnare un cursore monotono per poter riprendere la lettura.
-- **Permessi e interruzione fanno parte del contratto degli adapter.** Codex e Claude Code documentano entrambi una modalità non interattiva e un flusso strutturato. Il worktree separa le modifiche Git dal ramo aperto. Le regole di accesso, l’avvio da un’app aperta dal Finder e la terminazione dei processi figli vanno verificati per ciascuna CLI. Il comando di verifica va legato alla proposta revisionata, così un risultato precedente non vale dopo un cambio del diff. [Codex](https://learn.chatgpt.com/docs/non-interactive-mode), [Claude Code](https://code.claude.com/docs/en/headless), [permessi di Claude Code](https://code.claude.com/docs/en/permissions).
+- **Acceptance and merge are separate operations.** Tests compare the proposal branch tree to the reviewed tree and verify that acceptance preserves `HEAD` and the checked-out files. They also cover merging several proposals from the same commit and stopping a merge when changes conflict.
+- **Activity and review have separate sources.** Normalized events describe the agent's activity. The review diff comes from the worktree relative to its base, including when the agent reports an error. A task enters review with an outcome of `completed`, `interrupted`, or `failed`, and partial changes remain available. A future SQLite and SSE implementation can persist events before publishing them and use a monotonic cursor for resuming the stream.
+- **Permissions and cancellation are part of the adapter contract.** Codex and Claude Code both document non-interactive modes and structured output. Each task works in a separate Git worktree. Each CLI needs verification of its access rules, launch from Finder, and child process termination. The verification command is tied to the reviewed proposal, so changes to the diff invalidate its result. [Codex](https://learn.chatgpt.com/docs/non-interactive-mode), [Claude Code](https://code.claude.com/docs/en/headless), [Claude Code permissions](https://code.claude.com/docs/en/permissions).
 
-Claude Code e la distribuzione firmata appartengono alle fasi successive.
+Claude Code support and signed distribution are planned for later phases.

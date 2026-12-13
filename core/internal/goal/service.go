@@ -126,9 +126,9 @@ func (s *Service) Agents() []Agent {
 	_, err := resolveCodex()
 	codex := Agent{ID: "codex", Name: "Codex", Available: err == nil}
 	if err != nil {
-		codex.Message = "CLI di Codex non trovata. Installa Codex o indica il percorso con TRAMA_CODEX_PATH."
+		codex.Message = "Codex CLI not found. Install Codex or set TRAMA_CODEX_PATH to its executable."
 	}
-	return []Agent{codex, {ID: "demo", Name: "Dimostrativo", Available: true}}
+	return []Agent{codex, {ID: "demo", Name: "Demo", Available: true}}
 }
 
 func (s *Service) Start(ctx context.Context, project *repository.Project, prompt, agentID string) (Info, error) {
@@ -183,7 +183,7 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 	}
 	info := Info{
 		ID: id, ProjectID: project.ID(), AgentID: agentID, Prompt: prompt, Branch: worktree.Branch(), BaseCommit: worktree.BaseCommit(),
-		State: running, Outcome: running, Summary: "L’agente sta preparando la proposta.",
+		State: running, Outcome: running, Summary: "The agent is preparing the proposal.",
 		CreatedAt: started, UpdatedAt: time.Now().UnixMilli(),
 	}
 	s.record(&info)
@@ -221,12 +221,12 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
 		g.info.Outcome = interrupted
-		g.info.Summary = "Esecuzione interrotta. Le modifiche già prodotte sono disponibili nella revisione."
+		g.info.Summary = "The run was interrupted. You can review the changes made so far."
 		unfinished = interrupted
 	case err != nil:
-		log.Printf("agente locale: %v", err)
+		log.Printf("local agent: %v", err)
 		g.info.Outcome = "failed"
-		g.info.Summary = "L’agente ha terminato con un errore. Puoi controllare le modifiche già prodotte."
+		g.info.Summary = "The agent encountered an error. You can review the changes made so far."
 		var failure codexFailure
 		if errors.As(err, &failure) {
 			g.info.Summary = failure.Error()
@@ -234,7 +234,7 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 		g.addEvent(ActivityUpdate{Kind: "error", Message: g.info.Summary})
 	}
 	g.finishActivity(unfinished)
-	g.addEvent(ActivityUpdate{Kind: "status", Message: "Copia di lavoro pronta per la revisione."})
+	g.addEvent(ActivityUpdate{Kind: "status", Message: "The worktree is ready for review."})
 	s.record(&g.info)
 	return g.info
 }
@@ -273,7 +273,7 @@ func (g *execution) addEvent(update ActivityUpdate) {
 		g.info.Activity = slices.Delete(slices.Clone(g.info.Activity), index, index+1)
 	}
 	if update.Message == "" {
-		update.Message = "Comando shell"
+		update.Message = "Shell command"
 	}
 	g.nextEvent++
 	g.info.UpdatedAt = now
@@ -307,7 +307,7 @@ func (s *Service) Cancel(id string) (Info, error) {
 	}
 	if !g.info.StopRequested {
 		g.info.StopRequested = true
-		g.addEvent(ActivityUpdate{Kind: "status", Message: "Interruzione richiesta."})
+		g.addEvent(ActivityUpdate{Kind: "status", Message: "Stop requested."})
 		g.stop()
 		s.record(&g.info)
 	}
@@ -384,8 +384,8 @@ func (s *Service) Accept(ctx context.Context, id, revision string, confirmFailed
 	g.info.Commit = proposal.Commit
 	g.info.ProposalBranch = proposal.Branch
 	if err := g.worktree.Remove(ctx); err != nil {
-		log.Printf("pulizia worktree dopo accettazione: %v", err)
-		g.info.Warning = "Il branch è pronto. La copia di lavoro temporanea non è stata rimossa."
+		log.Printf("worktree cleanup after acceptance: %v", err)
+		g.info.Warning = "The branch is ready. Trama could not remove the temporary worktree."
 	}
 	return s.finish(g, queued), nil
 }
@@ -456,7 +456,7 @@ func (s *Service) Close() {
 	for _, g := range goals {
 		g.mu.Lock()
 		if err := g.worktree.Remove(context.Background()); err != nil {
-			log.Printf("pulizia worktree alla chiusura: %v", err)
+			log.Printf("worktree cleanup at shutdown: %v", err)
 		}
 		if g.info.State == inReview {
 			s.finish(g, interrupted)

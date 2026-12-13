@@ -11,7 +11,7 @@ struct FileBrowserView: View {
                 if let path = workspace.openPath {
                     editor(path: path)
                 } else {
-                    ContentUnavailableView("Seleziona un file", systemImage: "doc.text")
+                    ContentUnavailableView("Select a file", systemImage: "doc.text")
                 }
             }
             .frame(minWidth: 305, maxWidth: .infinity, maxHeight: .infinity)
@@ -23,7 +23,7 @@ struct FileBrowserView: View {
     private var browser: some View {
         VStack(spacing: 0) {
             HStack {
-                Label("File del progetto", systemImage: "folder")
+                Label("Project Files", systemImage: "folder")
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -31,7 +31,7 @@ struct FileBrowserView: View {
                     Text(count.formatted())
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
-                        .accessibilityLabel("\(count) file")
+                        .accessibilityLabel(count == 1 ? "1 file" : "\(count) files")
                 }
             }
             .padding(.horizontal, 12)
@@ -39,7 +39,7 @@ struct FileBrowserView: View {
             Divider()
 
             if workspace.files.isEmpty {
-                ContentUnavailableView("Nessun file", systemImage: "doc")
+                ContentUnavailableView("No files", systemImage: "doc")
             } else {
                 List {
                     ForEach(workspace.files) { node in
@@ -50,7 +50,7 @@ struct FileBrowserView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .accessibilityLabel("Albero dei file")
+                .accessibilityLabel("File tree")
             }
         }
         .background(Color(nsColor: .controlBackgroundColor))
@@ -84,13 +84,13 @@ struct FileBrowserView: View {
                 if workspace.hasChanges {
                     HStack(spacing: 4) {
                         Circle().fill(.orange).frame(width: 6, height: 6).accessibilityHidden(true)
-                        Text("Non salvato").font(.caption).foregroundStyle(.secondary)
+                        Text("Unsaved").font(.caption).foregroundStyle(.secondary)
                     }
                     .fixedSize()
                 }
-                Button("Ricarica file", systemImage: "arrow.counterclockwise") { workspace.request(.openFile(path)) }
+                Button("Reload file", systemImage: "arrow.counterclockwise") { workspace.request(.openFile(path)) }
                     .labelStyle(.iconOnly)
-                    .help("Ricarica dal disco")
+                    .help("Reload from disk")
                     .disabled(workspace.busy)
             }
             .padding(.horizontal, 14)

@@ -58,14 +58,14 @@ struct DashboardView: View {
                 Text(URL(fileURLWithPath: project.root).lastPathComponent)
                     .font(.system(size: 30, weight: .semibold)).lineLimit(2)
                 Spacer(minLength: 6)
-                Button(active == nil ? "Nuovo task" : "Apri task", systemImage: active == nil ? "plus" : "arrow.up.right", action: goalAction)
+                Button(active == nil ? "New task" : "Open task", systemImage: active == nil ? "plus" : "arrow.up.right", action: goalAction)
                     .buttonStyle(.borderedProminent)
                     .fixedSize()
                     .disabled(busy)
             }
             HStack(spacing: 16) {
-                Label(project.branch == "(detached)" ? "HEAD staccato" : project.branch, systemImage: "arrow.triangle.branch")
-                Label(project.dirty ? "Con modifiche" : "Copia pulita", systemImage: project.dirty ? "circle.lefthalf.filled" : "checkmark.circle")
+                Label(project.branch == "(detached)" ? "Detached HEAD" : project.branch, systemImage: "arrow.triangle.branch")
+                Label(project.dirty ? "Local changes" : "Clean worktree", systemImage: project.dirty ? "circle.lefthalf.filled" : "checkmark.circle")
             }
             .font(.callout)
             .foregroundStyle(.secondary)
@@ -81,10 +81,10 @@ struct DashboardView: View {
     private var analysis: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Label("Analisi del progetto", systemImage: "doc.text").font(.headline)
+                Label("Project analysis", systemImage: "doc.text").font(.headline)
                 Spacer()
                 if let report = project.analysis {
-                    Button("Mostra Markdown", systemImage: "arrow.up.right.square") {
+                    Button("Show Markdown", systemImage: "arrow.up.right.square") {
                         NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: report.path)])
                     }
                     .help(report.path)
@@ -94,7 +94,7 @@ struct DashboardView: View {
             if let report = project.analysis {
                 MarkdownReport(markdown: report.markdown)
             } else {
-                Text("Analisi non disponibile").foregroundStyle(.secondary)
+                Text("Analysis unavailable").foregroundStyle(.secondary)
             }
         }
         .projectCard()
@@ -102,9 +102,9 @@ struct DashboardView: View {
 
     private var recent: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Task recenti").font(.headline)
+            Text("Recent tasks").font(.headline)
             if tasks.isEmpty {
-                Text("I tuoi task compariranno qui dopo l’avvio.").foregroundStyle(.secondary)
+                Text("Tasks will appear here after you start them.").foregroundStyle(.secondary)
             } else {
                 ForEach(Array(tasks.prefix(4))) { task in
                     Divider()

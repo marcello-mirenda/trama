@@ -6,7 +6,7 @@ struct GoalActivityView: View {
 
     var body: some View {
         if events.isEmpty {
-            ContentUnavailableView("In attesa di attività", systemImage: "ellipsis.bubble")
+            ContentUnavailableView("Waiting for activity", systemImage: "ellipsis.bubble")
         } else {
             ScrollViewReader { reader in
                 ScrollView {
@@ -74,11 +74,11 @@ private struct RoutineCommands: View {
             .padding(.top, 8)
         } label: {
             HStack(spacing: 8) {
-                Label(legacy ? "Eventi dei comandi (\(events.count))" : "Comandi di supporto (\(events.count))", systemImage: "terminal")
+                Label(legacy ? "Command events (\(events.count))" : "Background commands (\(events.count))", systemImage: "terminal")
                     .font(.callout.weight(.medium))
                 Spacer(minLength: 4)
                 if running > 0 {
-                    Text("\(running) in corso").font(.caption)
+                    Text("\(running) running").font(.caption)
                 }
             }
             .foregroundStyle(.secondary)
@@ -122,7 +122,7 @@ private struct ActivityLine: View {
     }
 
     private func outcome(for state: GoalActivity.State) -> String {
-        if state == .failed, let code = event.exitCode { return "Fallito · codice \(code)" }
+        if state == .failed, let code = event.exitCode { return "Failed · exit \(code)" }
         if let duration = event.duration { return "\(state.label) · \(duration.formatted(.time(pattern: .minuteSecond)))" }
         return state.label
     }

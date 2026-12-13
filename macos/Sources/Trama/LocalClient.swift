@@ -28,12 +28,12 @@ struct GitProposalBranch: Decodable, Identifiable {
 
         var label: String {
             switch self {
-            case .ready: "Pronto per il merge"
-            case .otherBranch: "Apri il ramo di destinazione"
-            case .missing: "Branch da ripristinare"
-            case .changed: "Branch modificato dopo la revisione"
-            case .targetMissing: "Ramo di destinazione assente"
-            case .merged: "Integrato"
+            case .ready: "Ready to merge"
+            case .otherBranch: "Check out the target branch"
+            case .missing: "Branch needs restoring"
+            case .changed: "Branch changed after review"
+            case .targetMissing: "Target branch missing"
+            case .merged: "Merged"
             }
         }
     }
@@ -68,9 +68,9 @@ enum LocalError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missingDaemon: "Il servizio tramad manca dal bundle di Trama."
-        case .startupFailed: "Il servizio locale di Trama non si è avviato."
-        case .unavailable: "Il servizio locale non risponde. Riapri il progetto per riprovare."
+        case .missingDaemon: "The tramad service is missing from the Trama app bundle."
+        case .startupFailed: "The Trama service could not start."
+        case .unavailable: "The local service is unavailable. Reopen the project to retry."
         case let .requestFailed(message): message
         }
     }
@@ -197,7 +197,7 @@ struct LocalClient {
         let decoder = JSONDecoder()
         guard (200..<300).contains(response.statusCode) else {
             let failure = try? decoder.decode(ErrorResponse.self, from: data)
-            throw LocalError.requestFailed(failure?.message ?? "Errore del servizio locale (\(response.statusCode)).")
+            throw LocalError.requestFailed(failure?.message ?? "Local service error (\(response.statusCode)).")
         }
         return try decoder.decode(Response.self, from: data)
     }

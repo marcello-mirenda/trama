@@ -26,13 +26,13 @@ func TestProjectEditor(t *testing.T) {
 		}
 	}
 	git("init", "--template=", "--initial-branch=main")
-	git("-c", "user.name=Trama Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Inizio")
-	name := "src/file + prova.txt"
+	git("-c", "user.name=Trama Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Initial commit")
+	name := "src/file + example.txt"
 	file := filepath.Join(root, name)
 	if err := os.Mkdir(filepath.Dir(file), 0700); err != nil {
 		t.Fatal(err)
 	}
-	writeFixture(t, file, "prima\r\n")
+	writeFixture(t, file, "before\r\n")
 	git("add", "--", name)
 	git("-c", "user.name=Trama Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "-m", "Fixture")
 
@@ -57,7 +57,7 @@ func TestProjectEditor(t *testing.T) {
 	response := request("POST", "/v1/projects/open", "test-token", open)
 	assertStatus(t, response, http.StatusOK)
 	project := responseAs[repository.Snapshot](t, response)
-	if len(project.Commits) != 2 || project.Commits[0].Subject != "Fixture" || project.Commits[1].Subject != "Inizio" {
+	if len(project.Commits) != 2 || project.Commits[0].Subject != "Fixture" || project.Commits[1].Subject != "Initial commit" {
 		t.Fatalf("unexpected commit order: %+v", project.Commits)
 	}
 	if project.Commits[0].Author != "Trama Test" || project.Commits[0].Hash == "" || project.Commits[0].Date == "" {
@@ -72,10 +72,10 @@ func TestProjectEditor(t *testing.T) {
 	response = request("GET", fileURL, "test-token", nil)
 	assertStatus(t, response, http.StatusOK)
 	doc := responseAs[repository.Document](t, response)
-	if doc.Content != "prima\r\n" || doc.Version == "" {
+	if doc.Content != "before\r\n" || doc.Version == "" {
 		t.Fatalf("unexpected document: %+v", doc)
 	}
-	update := repository.Document{Content: "dopo\n", Version: doc.Version}
+	update := repository.Document{Content: "after\n", Version: doc.Version}
 	response = request("PUT", fileURL, "test-token", update)
 	assertStatus(t, response, http.StatusOK)
 	saved := responseAs[repository.Document](t, response)
@@ -96,14 +96,14 @@ func TestProjectEditor(t *testing.T) {
 		t.Fatal("edit did not update Git status")
 	}
 
-	writeFixture(t, file, "modifica esterna\n")
+	writeFixture(t, file, "external edit\n")
 	assertStatus(t, request("PUT", fileURL, "test-token", saved), http.StatusConflict)
-	if contents, err := os.ReadFile(file); err != nil || string(contents) != "modifica esterna\n" {
+	if contents, err := os.ReadFile(file); err != nil || string(contents) != "external edit\n" {
 		t.Fatalf("stale save overwrote the file: %q, %v", contents, err)
 	}
 
 	outside := filepath.Join(t.TempDir(), "outside.txt")
-	writeFixture(t, outside, "fuori\n")
+	writeFixture(t, outside, "outside\n")
 	if err := os.Symlink(outside, filepath.Join(root, "link.txt")); err != nil {
 		t.Fatal(err)
 	}

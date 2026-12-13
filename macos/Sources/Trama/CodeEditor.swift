@@ -37,7 +37,7 @@ struct CodeEditor: NSViewRepresentable {
         editor.isVerticallyResizable = true
         editor.autoresizingMask = [.width]
         editor.string = text
-        editor.setAccessibilityLabel("Contenuto di \(path)")
+        editor.setAccessibilityLabel("Contents of \(path)")
         scroll.documentView = editor
         return scroll
     }

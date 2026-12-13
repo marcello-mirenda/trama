@@ -9,18 +9,19 @@ struct TramaApp: App {
     var body: some Scene {
         Window("Trama", id: "workspace") {
             ProjectView(workspace: workspace)
+                .environment(\.locale, Locale(identifier: "en"))
                 .frame(minWidth: 740, minHeight: 470)
                 .onAppear { delegate.workspace = workspace }
         }
         .defaultSize(width: 1120, height: 720)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Apri progetto…") { workspace.request(.chooseProject) }
+                Button("Open Project…") { workspace.request(.chooseProject) }
                     .keyboardShortcut("o")
                     .disabled(workspace.busy)
             }
             CommandGroup(replacing: .saveItem) {
-                Button("Salva file") { workspace.save() }
+                Button("Save File") { workspace.save() }
                     .keyboardShortcut("s")
                     .disabled(!workspace.hasChanges || workspace.busy)
             }
@@ -37,13 +38,13 @@ final class TramaAppDelegate: NSObject, NSApplicationDelegate {
         let pending = workspace?.hasPendingProposal == true
         guard unsaved || pending else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = pending ? "Ci sono proposte aperte" : "Modifiche non salvate"
+        alert.messageText = pending ? "Open proposals" : "Unsaved changes"
         var consequences: [String] = []
-        if unsaved { consequences.append("Le modifiche al file aperto andranno perse.") }
-        if pending { consequences.append("Le proposte ancora in revisione verranno scartate.") }
+        if unsaved { consequences.append("Your unsaved file edits will be lost.") }
+        if pending { consequences.append("Proposals still under review will be discarded.") }
         alert.informativeText = consequences.joined(separator: " ")
-        alert.addButton(withTitle: "Annulla")
-        alert.addButton(withTitle: "Esci comunque")
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Quit anyway")
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
 }

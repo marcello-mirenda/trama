@@ -53,7 +53,7 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	authenticated := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
-			problem(w, http.StatusUnauthorized, "La sessione locale non è autorizzata.")
+			problem(w, http.StatusUnauthorized, "This local session is unauthorized.")
 			return
 		}
 		mux.ServeHTTP(w, r)
@@ -111,13 +111,13 @@ func (s server) writeProject(w http.ResponseWriter, project *repository.Project,
 	if err == nil {
 		response.Analysis = &report
 	} else {
-		log.Printf("analisi del progetto: %v", err)
-		response.Warnings = append(response.Warnings, "L’analisi Markdown non è disponibile nella cartella dati di Trama.")
+		log.Printf("project analysis: %v", err)
+		response.Warnings = append(response.Warnings, "The Markdown analysis is unavailable in Trama's data folder.")
 	}
 	response.Tasks, err = s.goals.History(project.ID())
 	if err != nil {
-		log.Printf("lettura archivio task: %v", err)
-		response.Warnings = append(response.Warnings, "Alcuni task non sono disponibili nell’archivio locale.")
+		log.Printf("read task archive: %v", err)
+		response.Warnings = append(response.Warnings, "Some tasks could not be loaded from the local archive.")
 	}
 	branches := make(map[string]repository.ProposalBranch, len(snapshot.Proposals))
 	for _, proposal := range snapshot.Proposals {
@@ -155,7 +155,7 @@ func (s server) saveFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if request.Content == nil || request.Version == "" {
-		problem(w, http.StatusBadRequest, "Il contenuto e la versione del file sono obbligatori.")
+		problem(w, http.StatusBadRequest, "File contents and version are required.")
 		return
 	}
 	document, err := project.SaveFile(r.URL.Query().Get("path"), request.Version, *request.Content)
@@ -174,9 +174,9 @@ func decode[T any](w http.ResponseWriter, r *http.Request, maxBytes int64, value
 	}
 	var tooLarge *http.MaxBytesError
 	if errors.As(err, &tooLarge) {
-		problem(w, http.StatusRequestEntityTooLarge, "La richiesta supera la dimensione consentita.")
+		problem(w, http.StatusRequestEntityTooLarge, "The request exceeds the size limit.")
 	} else {
-		problem(w, http.StatusBadRequest, "La richiesta JSON non è valida.")
+		problem(w, http.StatusBadRequest, "The JSON request is invalid.")
 	}
 	return false
 }
@@ -188,78 +188,78 @@ func respond(w http.ResponseWriter, value any, err error) {
 	}
 	switch {
 	case errors.Is(err, repository.ErrInvalidPath):
-		problem(w, http.StatusBadRequest, "Il percorso non è valido.")
+		problem(w, http.StatusBadRequest, "The path is invalid.")
 	case errors.Is(err, repository.ErrNotRepository):
-		problem(w, http.StatusUnprocessableEntity, "La cartella scelta non è una copia di lavoro Git accessibile.")
+		problem(w, http.StatusUnprocessableEntity, "Select a folder inside an accessible Git worktree.")
 	case errors.Is(err, exec.ErrNotFound):
-		problem(w, http.StatusServiceUnavailable, "Git non è disponibile. Installa Git per aprire un progetto.")
+		problem(w, http.StatusServiceUnavailable, "Git is unavailable. Install Git to open a project.")
 	case errors.Is(err, repository.ErrUnknownProject):
-		problem(w, http.StatusNotFound, "Riapri il progetto per continuare.")
+		problem(w, http.StatusNotFound, "Reopen the project to continue.")
 	case errors.Is(err, fs.ErrNotExist):
-		problem(w, http.StatusNotFound, "Il file o la cartella non esiste più.")
+		problem(w, http.StatusNotFound, "The file or folder no longer exists.")
 	case errors.Is(err, fs.ErrPermission):
-		problem(w, http.StatusForbidden, "Trama non ha accesso al file o alla cartella.")
+		problem(w, http.StatusForbidden, "Trama cannot access the file or folder.")
 	case errors.Is(err, repository.ErrUnsupportedFile):
-		problem(w, http.StatusUnprocessableEntity, "L’editor supporta file testuali UTF-8 regolari.")
+		problem(w, http.StatusUnprocessableEntity, "The editor supports regular UTF-8 text files.")
 	case errors.Is(err, repository.ErrFileTooLarge):
-		problem(w, http.StatusRequestEntityTooLarge, "L’editor supporta file fino a 2 MiB.")
+		problem(w, http.StatusRequestEntityTooLarge, "The editor supports files up to 2 MiB.")
 	case errors.Is(err, repository.ErrFileChanged):
-		problem(w, http.StatusConflict, "Il file è cambiato su disco. Copia le tue modifiche prima di ricaricarlo.")
+		problem(w, http.StatusConflict, "The file changed on disk. Copy your edits before reloading it.")
 	case errors.Is(err, goal.ErrInvalidPrompt):
-		problem(w, http.StatusBadRequest, "Scrivi un obiettivo di massimo 4096 byte.")
+		problem(w, http.StatusBadRequest, "Enter an objective of up to 4,096 bytes.")
 	case errors.Is(err, goal.ErrInvalidCommand):
-		problem(w, http.StatusBadRequest, "Indica un comando di test di massimo 4096 byte.")
+		problem(w, http.StatusBadRequest, "Enter a test command of up to 4,096 bytes.")
 	case errors.Is(err, goal.ErrConfirmTests):
-		problem(w, http.StatusConflict, "Conferma l’accettazione della proposta con test non superati.")
+		problem(w, http.StatusConflict, "Confirm that you want to accept the proposal with failing tests.")
 	case errors.Is(err, goal.ErrUnknownGoal):
-		problem(w, http.StatusNotFound, "L’obiettivo non è disponibile in questa sessione.")
+		problem(w, http.StatusNotFound, "The task is unavailable in this session.")
 	case errors.Is(err, goal.ErrActiveGoal):
-		problem(w, http.StatusConflict, "Il repository ha già una proposta aperta. Riapri la copia di lavoro da cui l’hai avviata.")
+		problem(w, http.StatusConflict, "This repository already has an open proposal. Reopen the worktree where you started it.")
 	case errors.Is(err, goal.ErrClosedGoal):
-		problem(w, http.StatusConflict, "La proposta è già chiusa.")
+		problem(w, http.StatusConflict, "The proposal is already closed.")
 	case errors.Is(err, goal.ErrGoalRunning):
-		problem(w, http.StatusConflict, "La revisione sarà disponibile quando l’agente avrà terminato.")
+		problem(w, http.StatusConflict, "Review will be available when the agent finishes.")
 	case errors.Is(err, goal.ErrUnknownAgent):
-		problem(w, http.StatusBadRequest, "L’agente selezionato non è disponibile.")
+		problem(w, http.StatusBadRequest, "The selected agent is unavailable.")
 	case errors.Is(err, goal.ErrCodexUnavailable):
-		problem(w, http.StatusServiceUnavailable, "CLI di Codex non trovata. Installa Codex o indica il percorso con TRAMA_CODEX_PATH.")
+		problem(w, http.StatusServiceUnavailable, "Codex CLI not found. Install Codex or set TRAMA_CODEX_PATH to its executable.")
 	case errors.Is(err, goal.ErrServiceClosed):
-		problem(w, http.StatusServiceUnavailable, "Il servizio locale si sta chiudendo.")
+		problem(w, http.StatusServiceUnavailable, "The local service is shutting down.")
 	case errors.Is(err, goal.ErrReviewNeeded):
-		problem(w, http.StatusConflict, "Ricarica la revisione e verifica che ci siano modifiche da integrare.")
+		problem(w, http.StatusConflict, "Refresh the diff and check that the proposal contains changes.")
 	case errors.Is(err, repository.ErrDirtyProject):
-		problem(w, http.StatusConflict, "Il repository ha modifiche locali. Porta il ramo a uno stato pulito e riprova.")
+		problem(w, http.StatusConflict, "The repository has local changes. Clean the worktree and try again.")
 	case errors.Is(err, repository.ErrGitOperation):
-		problem(w, http.StatusConflict, "Completa l’operazione Git in corso nel repository prima di riprovare.")
+		problem(w, http.StatusConflict, "Finish the Git operation in progress before trying again.")
 	case errors.Is(err, repository.ErrBranchRequired):
-		problem(w, http.StatusUnprocessableEntity, "Apri un ramo Git con almeno un commit per avviare un obiettivo.")
+		problem(w, http.StatusUnprocessableEntity, "Check out a Git branch with at least one commit before starting a task.")
 	case errors.Is(err, repository.ErrBaseChanged):
-		problem(w, http.StatusConflict, "La base o il ramo di destinazione è cambiato. Le modifiche della proposta sono ancora disponibili.")
+		problem(w, http.StatusConflict, "The base commit or target branch changed. The proposed changes are still available.")
 	case errors.Is(err, repository.ErrUnknownProposal):
-		problem(w, http.StatusNotFound, "Il branch della proposta non è disponibile in questo repository.")
+		problem(w, http.StatusNotFound, "The proposal branch is unavailable in this repository.")
 	case errors.Is(err, repository.ErrUnknownCommit):
-		problem(w, http.StatusNotFound, "Il commit non è disponibile in questo repository.")
+		problem(w, http.StatusNotFound, "The commit is unavailable in this repository.")
 	case errors.Is(err, repository.ErrProposalRef):
-		problem(w, http.StatusConflict, "Il nome del branch è occupato, oppure il branch è stato rimosso o modificato dopo la revisione.")
+		problem(w, http.StatusConflict, "The branch name is already in use, or the branch was deleted or changed after review.")
 	case errors.Is(err, repository.ErrTargetBranch):
-		problem(w, http.StatusConflict, "Apri il ramo di destinazione della proposta prima di eseguire il merge.")
+		problem(w, http.StatusConflict, "Check out the proposal's target branch before merging.")
 	case errors.Is(err, repository.ErrMergeConflict):
-		problem(w, http.StatusConflict, "Il merge ha conflitti. Il ramo di destinazione è rimasto intatto e la proposta è ancora disponibile.")
+		problem(w, http.StatusConflict, "The merge has conflicts. The proposal is still available for review.")
 	case errors.Is(err, repository.ErrProposalChanged):
-		problem(w, http.StatusConflict, "La proposta è cambiata. Ricarica il diff prima di accettarla.")
+		problem(w, http.StatusConflict, "The proposal changed. Reload the diff before accepting it.")
 	case errors.Is(err, repository.ErrWorktreeChanged):
-		problem(w, http.StatusConflict, "La copia di lavoro temporanea è cambiata in Git. La proposta non può essere integrata.")
+		problem(w, http.StatusConflict, "The temporary Git worktree changed, which prevents this proposal from being applied.")
 	case errors.Is(err, repository.ErrProposalTooLarge):
-		problem(w, http.StatusRequestEntityTooLarge, "La proposta supera il limite di revisione di 2 MiB.")
+		problem(w, http.StatusRequestEntityTooLarge, "The proposal exceeds the 2 MiB review limit.")
 	case errors.Is(err, repository.ErrUnreadableDiff):
-		problem(w, http.StatusUnprocessableEntity, "La proposta contiene un percorso o un diff che Trama non può mostrare.")
+		problem(w, http.StatusUnprocessableEntity, "The proposal contains a path or diff that Trama cannot display.")
 	case errors.Is(err, repository.ErrGitIdentity):
-		problem(w, http.StatusConflict, "Configura nome ed email in Git per creare il commit della proposta.")
+		problem(w, http.StatusConflict, "Set your Git name and email to create the proposal commit.")
 	case errors.Is(err, repository.ErrIntegration):
-		problem(w, http.StatusConflict, "Git ha rifiutato il merge. Il branch della proposta è ancora disponibile.")
+		problem(w, http.StatusConflict, "Git declined the merge. The proposal branch is still available.")
 	default:
-		log.Printf("richiesta locale: %v", err)
-		problem(w, http.StatusInternalServerError, "L’operazione sul progetto non è riuscita.")
+		log.Printf("local request: %v", err)
+		problem(w, http.StatusInternalServerError, "The project operation failed.")
 	}
 }
 
@@ -275,6 +275,6 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(value); err != nil {
-		log.Printf("risposta locale: %v", err)
+		log.Printf("local response: %v", err)
 	}
 }

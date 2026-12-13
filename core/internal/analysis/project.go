@@ -22,7 +22,7 @@ type Report struct {
 }
 
 func Load(dir string, project *repository.Project, snapshot repository.Snapshot) (Report, error) {
-	path := filepath.Join(dir, "Analisi.md")
+	path := filepath.Join(dir, "Analysis.md")
 	markdown, err := readMarkdown(path)
 	if errors.Is(err, os.ErrNotExist) {
 		generated := summarize(project, snapshot)
@@ -48,7 +48,7 @@ func readMarkdown(path string) (string, error) {
 		return "", err
 	}
 	if len(content) > maxMarkdown || !utf8.Valid(content) {
-		return "", errors.New("analisi Markdown oltre il limite o non UTF-8")
+		return "", errors.New("Markdown analysis exceeds the size limit or is not UTF-8")
 	}
 	return string(content), nil
 }
@@ -57,7 +57,7 @@ func summarize(project *repository.Project, snapshot repository.Snapshot) string
 	var report strings.Builder
 	fmt.Fprintf(&report, "# %s\n\n", filepath.Base(snapshot.Root))
 	if intro := readmeIntro(project, snapshot.Files); intro != "" {
-		fmt.Fprintf(&report, "## Dal README\n\n%s\n\n", intro)
+		fmt.Fprintf(&report, "## From the README\n\n%s\n\n", intro)
 	}
 
 	dirs := map[string]int{}
@@ -75,9 +75,9 @@ func summarize(project *repository.Project, snapshot repository.Snapshot) string
 		}
 	}
 
-	report.WriteString("## Tecnologie rilevate\n\n")
+	report.WriteString("## Detected technologies\n\n")
 	if len(manifests) == 0 {
-		report.WriteString("Nessun manifesto riconosciuto nei file visibili a Git.\n\n")
+		report.WriteString("No recognized manifests were found in the Git worktree.\n\n")
 	}
 	var stacks []string
 	for stack := range manifests {
@@ -89,7 +89,7 @@ func summarize(project *repository.Project, snapshot repository.Snapshot) string
 		fmt.Fprintf(&report, "- **%s** · %s\n", stack, examples(paths, 3))
 	}
 
-	fmt.Fprintf(&report, "\n## Struttura\n\n%d file visibili a Git sul ramo %s.\n\n", len(snapshot.Files), code(snapshot.Branch))
+	fmt.Fprintf(&report, "\n## Structure\n\nFiles visible to Git on %s: %d.\n\n", code(snapshot.Branch), len(snapshot.Files))
 	var folders []string
 	for folder := range dirs {
 		folders = append(folders, folder)
@@ -101,14 +101,14 @@ func summarize(project *repository.Project, snapshot repository.Snapshot) string
 		return dirs[b] - dirs[a]
 	})
 	for _, folder := range folders[:min(8, len(folders))] {
-		fmt.Fprintf(&report, "- %s · %d file\n", code(folder+"/"), dirs[folder])
+		fmt.Fprintf(&report, "- %s (file count: %d)\n", code(folder+"/"), dirs[folder])
 	}
 
-	report.WriteString("\n## Test individuati\n\n")
+	report.WriteString("\n## Detected tests\n\n")
 	if len(tests) == 0 {
-		report.WriteString("Nessun file di test riconosciuto dai nomi e dai percorsi.\n")
+		report.WriteString("No test files were recognized by name or path.\n")
 	} else {
-		fmt.Fprintf(&report, "%d file corrispondono alle convenzioni delle suite di test.\n\n", len(tests))
+		fmt.Fprintf(&report, "Files matching test suite conventions: %d.\n\n", len(tests))
 		for _, path := range tests[:min(8, len(tests))] {
 			fmt.Fprintf(&report, "- %s\n", code(path))
 		}
@@ -216,7 +216,7 @@ func examples(paths []string, limit int) string {
 	}
 	result := strings.Join(values, ", ")
 	if len(paths) > limit {
-		result += fmt.Sprintf(" e altri %d", len(paths)-limit)
+		result += fmt.Sprintf(" and %d more", len(paths)-limit)
 	}
 	return result
 }

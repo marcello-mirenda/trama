@@ -17,7 +17,7 @@ func TestCancelCodexRetainsPartialProposal(t *testing.T) {
 	executable := filepath.Join(t.TempDir(), "codex-fixture")
 	script := `#!/bin/sh
 printf '%s\n' '{"type":"turn.started"}'
-printf '%s\n' 'proposta parziale' > partial.txt
+printf '%s\n' 'partial proposal' > partial.txt
 printf '%s\n' '{"type":"item.completed","item":{"type":"file_change","changes":[{"path":"partial.txt"}]}}'
 sleep 30
 `
@@ -29,7 +29,7 @@ sleep 30
 	t.Cleanup(api.Close)
 	project := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", http.StatusOK, map[string]string{"path": root}))
 	started := responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", http.StatusCreated,
-		map[string]string{"projectId": project.ID, "agentId": "codex", "prompt": "Scrivi un file di prova"}))
+		map[string]string{"projectId": project.ID, "agentId": "codex", "prompt": "Write a test file"}))
 	if started.AgentID != "codex" || started.State != "running" {
 		t.Fatalf("unexpected initial state: %+v", started)
 	}
@@ -53,7 +53,7 @@ sleep 30
 		t.Fatalf("unexpected outcome: %s", finished.Outcome)
 	}
 	review := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", path+"/diff", http.StatusOK, nil))
-	if len(review.Files) != 1 || review.Files[0].Path != "partial.txt" || !strings.Contains(review.Files[0].Patch, "+proposta parziale") {
+	if len(review.Files) != 1 || review.Files[0].Path != "partial.txt" || !strings.Contains(review.Files[0].Patch, "+partial proposal") {
 		t.Fatalf("partial changes are missing: %+v", review)
 	}
 	goalRequest(t, api, "POST", path+"/discard", http.StatusOK, nil)

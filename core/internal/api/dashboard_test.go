@@ -14,11 +14,11 @@ import (
 func TestProjectAnalysisAndTaskSurviveRestart(t *testing.T) {
 	root, _ := goalFixture(t)
 	data := t.TempDir()
-	writeFixture(t, filepath.Join(root, "README.md"), "# Progetto\n\nUn editor locale per il team.\n")
-	writeFixture(t, filepath.Join(root, "go.mod"), "module esempio\n\ngo 1.25\n")
-	writeFixture(t, filepath.Join(root, "project_test.go"), "package esempio\n")
+	writeFixture(t, filepath.Join(root, "README.md"), "# Project\n\nA local editor for the team.\n")
+	writeFixture(t, filepath.Join(root, "go.mod"), "module example\n\ngo 1.25\n")
+	writeFixture(t, filepath.Join(root, "project_test.go"), "package example\n")
 	fixtureGit(t, root, "add", ".")
-	fixtureGit(t, root, "commit", "-m", "Documenta il progetto")
+	fixtureGit(t, root, "commit", "-m", "Document the project")
 	base := fixtureGit(t, root, "rev-parse", "HEAD")
 	api := New("test-token", data)
 	t.Cleanup(api.Close)
@@ -27,25 +27,25 @@ func TestProjectAnalysisAndTaskSurviveRestart(t *testing.T) {
 	if snapshot.Analysis == nil || snapshot.Dirty || len(snapshot.Tasks) != 0 {
 		t.Fatalf("unexpected first overview: %+v", snapshot)
 	}
-	for _, text := range []string{"Un editor locale per il team.", "**Go**", "project_test.go"} {
+	for _, text := range []string{"A local editor for the team.", "**Go**", "project_test.go"} {
 		if !strings.Contains(snapshot.Analysis.Markdown, text) {
 			t.Fatalf("analysis missing %q: %s", text, snapshot.Analysis.Markdown)
 		}
 	}
-	expectedPath := filepath.Join(data, "Projects", snapshot.ID, "Analisi.md")
+	expectedPath := filepath.Join(data, "Projects", snapshot.ID, "Analysis.md")
 	if snapshot.Analysis.Path != expectedPath {
 		t.Fatalf("wrong Markdown location: %s", snapshot.Analysis.Path)
 	}
 	assertOriginal(t, root, base)
-	writeFixture(t, expectedPath, "# Progetto\n\n## Appunti\n\nNota da conservare.\n")
+	writeFixture(t, expectedPath, "# Project\n\n## Notes\n\nKeep this note.\n")
 
 	started := responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", http.StatusCreated,
-		map[string]string{"projectId": snapshot.ID, "prompt": "Aggiungi una proposta al progetto"}))
+		map[string]string{"projectId": snapshot.ID, "prompt": "Add a proposal to the project"}))
 	path := "/v1/goals/" + started.ID
 	proposal := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", path+"/diff", http.StatusOK, nil))
 	failed := responseAs[goal.Info](t, goalRequest(t, api, "POST", path+"/verify", http.StatusOK,
-		map[string]string{"command": "test -f trama-proposta.md && printf 'test fallito\\n'; exit 7"}))
-	if test := failed.Verification; test == nil || test.Status != "failed" || test.ExitCode == nil || *test.ExitCode != 7 || test.Output != "test fallito\n" {
+		map[string]string{"command": "test -f trama-proposal.md && printf 'test failed\\n'; exit 7"}))
+	if test := failed.Verification; test == nil || test.Status != "failed" || test.ExitCode == nil || *test.ExitCode != 7 || test.Output != "test failed\n" {
 		t.Fatalf("failed check was not recorded: %+v", test)
 	}
 	request := map[string]any{"revision": proposal.Revision}
@@ -61,7 +61,7 @@ func TestProjectAnalysisAndTaskSurviveRestart(t *testing.T) {
 	reopened := New("test-token", data)
 	t.Cleanup(reopened.Close)
 	dashboard := responseAs[projectResponse](t, goalRequest(t, reopened, "POST", "/v1/projects/open", http.StatusOK, open))
-	if dashboard.Analysis == nil || !strings.Contains(dashboard.Analysis.Markdown, "Nota da conservare.") || dashboard.Dirty || dashboard.ActiveGoal != nil {
+	if dashboard.Analysis == nil || !strings.Contains(dashboard.Analysis.Markdown, "Keep this note.") || dashboard.Dirty || dashboard.ActiveGoal != nil {
 		t.Fatalf("unexpected reopened project: %+v", dashboard)
 	}
 	if len(dashboard.Tasks) != 1 || dashboard.Tasks[0].ID != started.ID || dashboard.Tasks[0].Verification == nil ||
@@ -75,10 +75,10 @@ func TestProjectAnalysisAndTaskSurviveRestart(t *testing.T) {
 	goalRequest(t, reopened, "POST", "/v1/projects/"+snapshot.ID+"/proposals/"+started.ID+"/merge", http.StatusOK, nil)
 	detail := responseAs[goal.Info](t, goalRequest(t, reopened, "GET", "/v1/projects/"+snapshot.ID+"/tasks/"+started.ID, http.StatusOK, nil))
 	if detail.State != "accepted" || detail.Prompt != started.Prompt || detail.Summary == "" || detail.Commit != accepted.Commit ||
-		detail.Verification == nil || detail.Verification.Output != "test fallito\n" || detail.Verification.Revision != proposal.Revision {
+		detail.Verification == nil || detail.Verification.Output != "test failed\n" || detail.Verification.Revision != proposal.Revision {
 		t.Fatalf("archived task is incomplete: %+v", detail)
 	}
-	if _, err := os.Stat(filepath.Join(root, "Analisi.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, "Analysis.md")); !os.IsNotExist(err) {
 		t.Fatalf("analysis unexpectedly appeared in the checkout: %v", err)
 	}
 }

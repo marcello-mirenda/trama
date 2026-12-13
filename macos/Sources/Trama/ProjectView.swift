@@ -16,8 +16,8 @@ struct ProjectView: View {
 
         var label: String {
             switch self {
-            case .overview: "Panoramica"
-            case .tasks: "Task"
+            case .overview: "Overview"
+            case .tasks: "Tasks"
             case .repository: "Repository"
             }
         }
@@ -44,7 +44,7 @@ struct ProjectView: View {
                     }
                     if item == .repository, workspace.hasChanges {
                         Image(systemName: "circle.fill").font(.system(size: 6))
-                            .accessibilityLabel("Modifiche non salvate")
+                            .accessibilityLabel("Unsaved changes")
                     }
                 }
                 .tag(item)
@@ -69,11 +69,11 @@ struct ProjectView: View {
                 }
             } else {
                 ContentUnavailableView {
-                    Label("Apri un progetto Git", systemImage: "folder")
+                    Label("Open a Git project", systemImage: "folder")
                 } description: {
-                    Text("Consulta la struttura del progetto e tieni traccia di obiettivi, risultati e test.")
+                    Text("Explore the project and track objectives, results, and tests.")
                 } actions: {
-                    Button("Scegli cartella") { workspace.request(.chooseProject) }
+                    Button("Choose folder") { workspace.request(.chooseProject) }
                         .disabled(workspace.busy)
                 }
             }
@@ -81,15 +81,15 @@ struct ProjectView: View {
         .navigationTitle(workspace.project.map { URL(fileURLWithPath: $0.root).lastPathComponent } ?? "Trama")
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button("Apri progetto", systemImage: "folder.badge.plus") { workspace.request(.chooseProject) }
+                Button("Open Project", systemImage: "folder.badge.plus") { workspace.request(.chooseProject) }
                     .disabled(workspace.busy)
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 if workspace.busy { ProgressView().controlSize(.small) }
-                Button("Aggiorna progetto", systemImage: "arrow.clockwise") { workspace.refresh() }
+                Button("Refresh project", systemImage: "arrow.clockwise") { workspace.refresh() }
                     .disabled(workspace.project == nil || workspace.busy)
                 if page == .repository && showsProjectFiles {
-                    Button("Salva file", systemImage: "square.and.arrow.down") { workspace.save() }
+                    Button("Save File", systemImage: "square.and.arrow.down") { workspace.save() }
                         .disabled(!workspace.hasChanges || workspace.busy)
                 }
             }
@@ -103,13 +103,13 @@ struct ProjectView: View {
             showsProjectFiles = false
         }
         .sheet(isPresented: $showsGoal, onDismiss: selectLatestTask) { GoalView(workspace: workspace) }
-        .alert("Modifiche non salvate", isPresented: showDiscard, presenting: workspace.pendingAction) { action in
-            Button("Scarta modifiche", role: .destructive) { workspace.perform(action) }
-            Button("Annulla", role: .cancel) { workspace.pendingAction = nil }
+        .alert("Unsaved changes", isPresented: showDiscard, presenting: workspace.pendingAction) { action in
+            Button("Discard changes", role: .destructive) { workspace.perform(action) }
+            Button("Cancel", role: .cancel) { workspace.pendingAction = nil }
         } message: { _ in
-            Text("Le modifiche al file aperto verranno perse se prosegui.")
+            Text("Continuing will discard your edits to the current file.")
         }
-        .alert("Operazione non riuscita", isPresented: showError) {
+        .alert("Operation failed", isPresented: showError) {
             Button("OK") { workspace.errorMessage = nil }
         } message: {
             Text(workspace.errorMessage ?? "")

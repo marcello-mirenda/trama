@@ -13,7 +13,7 @@ import (
 	"trama/core/internal/projectdata"
 )
 
-const archiveWarning = "Il task è disponibile in questa sessione, ma l’archivio locale non è stato aggiornato."
+const archiveWarning = "The task is available in this session. The local archive could not be updated."
 
 func (s *Service) archive(projectID string) string {
 	return filepath.Join(projectdata.Directory(s.dataRoot, projectID), "Tasks")
@@ -31,7 +31,7 @@ func (s *Service) record(info *Info) {
 		err = projectdata.Write(filepath.Join(s.archive(copy.ProjectID), copy.ID+".json"), append(data, '\n'), true)
 	}
 	if err != nil {
-		log.Printf("archivio task: %v", err)
+		log.Printf("task archive: %v", err)
 		info.Warning = strings.TrimSpace(copy.Warning + " " + archiveWarning)
 		return
 	}

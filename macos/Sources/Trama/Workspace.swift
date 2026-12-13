@@ -52,7 +52,7 @@ final class Workspace: ObservableObject {
             picker.canChooseFiles = false
             picker.canChooseDirectories = true
             picker.allowsMultipleSelection = false
-            picker.prompt = "Apri progetto"
+            picker.prompt = "Open Project"
             guard picker.runModal() == .OK, let url = picker.url else { return }
             run {
                 if self.daemon?.isRunning != true {
@@ -87,7 +87,7 @@ final class Workspace: ObservableObject {
             do {
                 self.updateProject(try await client.project(id: project.id))
             } catch {
-                self.errorMessage = "File salvato. Lo stato Git non è stato aggiornato. \(error.localizedDescription)"
+                self.errorMessage = "File saved. Git status could not be refreshed. \(error.localizedDescription)"
             }
         }
     }
@@ -139,7 +139,7 @@ final class Workspace: ObservableObject {
             do {
                 self.updateProject(try await client.project(id: accepted.projectId))
             } catch {
-                self.goalError = "Branch creato. Lo stato Git non è stato aggiornato. \(error.localizedDescription)"
+                self.goalError = "Branch created. Git status could not be refreshed. \(error.localizedDescription)"
             }
         }
     }
@@ -186,9 +186,9 @@ final class Workspace: ObservableObject {
         run {
             let result = try await client.mergeBranch(project: project.id, id: branch.id)
             if let commit = result.commit {
-                self.gitMessage = "Merge completato in \(branch.target) · \(commit.prefix(8))"
+                self.gitMessage = "Merged into \(branch.target) · \(commit.prefix(8))"
             } else {
-                self.gitMessage = "Proposta già integrata in \(branch.target)."
+                self.gitMessage = "The proposal is already merged into \(branch.target)."
             }
             if !result.alreadyMerged { self.setDocument(nil, path: nil) }
             self.updateProject(try await client.project(id: project.id))
@@ -199,7 +199,7 @@ final class Workspace: ObservableObject {
         guard let project, branch.status == .missing, let client = daemon?.client else { return }
         run {
             try await client.restoreBranch(project: project.id, id: branch.id)
-            self.gitMessage = "Branch ripristinato dal commit revisionato."
+            self.gitMessage = "Branch restored from the reviewed commit."
             self.updateProject(try await client.project(id: project.id))
         }
     }

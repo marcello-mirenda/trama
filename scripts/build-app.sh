@@ -14,4 +14,4 @@ cp "$swift_bin/Trama" "$executables/Trama"
     cd "$project_dir/core"
     go build -o "$executables/tramad" ./cmd/tramad
 )
-printf 'App creata in %s\n' "$app"
+printf 'Built app at %s\n' "$app"

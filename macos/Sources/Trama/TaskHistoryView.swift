@@ -8,9 +8,9 @@ struct TaskHistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Task del progetto").font(.title2.weight(.semibold))
+                Text("Project tasks").font(.title2.weight(.semibold))
                 Spacer()
-                Button(workspace.goal?.state.isOpen == true ? "Apri task" : "Nuovo task", action: openGoal)
+                Button(workspace.goal?.state.isOpen == true ? "Open task" : "New task", action: openGoal)
                     .buttonStyle(.borderedProminent)
                     .disabled(workspace.busy)
             }
@@ -18,7 +18,7 @@ struct TaskHistoryView: View {
             Divider()
 
             if workspace.tasks.isEmpty {
-                ContentUnavailableView("Nessun task", systemImage: "list.bullet.rectangle")
+                ContentUnavailableView("No tasks", systemImage: "list.bullet.rectangle")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HSplitView {
@@ -32,7 +32,7 @@ struct TaskHistoryView: View {
                         TaskDetailPane(workspace: workspace, task: task, openGoal: openGoal).id(task.id)
                             .frame(minWidth: 280, maxWidth: .infinity)
                     } else {
-                        ContentUnavailableView("Seleziona un task", systemImage: "list.bullet.rectangle")
+                        ContentUnavailableView("Select a task", systemImage: "list.bullet.rectangle")
                             .frame(minWidth: 280, maxWidth: .infinity)
                     }
                 }
@@ -56,7 +56,7 @@ struct TaskRow: View {
             HStack(spacing: 8) {
                 Label(task.state.label, systemImage: task.state.icon)
                 if let verification = task.verification {
-                    Label(task.revision == verification.revision ? verification.status.label : "Test su diff precedente", systemImage: "testtube.2")
+                    Label(task.revision == verification.revision ? verification.status.label : "Tests for a previous diff", systemImage: "testtube.2")
                 }
             }
             .font(.caption2)
@@ -86,13 +86,13 @@ private struct TaskDetailPane: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if task.state.isOpen {
-                    Button(task.state == .running ? "Segui attività" : "Apri revisione", systemImage: task.state.icon, action: openGoal)
+                    Button(task.state == .running ? "View activity" : "Open review", systemImage: task.state.icon, action: openGoal)
                         .disabled(workspace.busy)
                 }
                 TaskDetails(task: current)
                 if current.activity?.isEmpty == false {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Attività").font(.headline)
+                        Text("Activity").font(.headline)
                         GoalActivityRows(events: current.activity ?? [])
                     }
                     .projectCard()
@@ -133,13 +133,13 @@ struct TaskDetails: View {
             .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Obiettivo").font(.headline)
+                Text("Objective").font(.headline)
                 Text(task.prompt).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             .projectCard()
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Risultato").font(.headline)
+                Text("Result").font(.headline)
                 Text(task.summary)
                     .foregroundStyle(task.outcome == "failed" ? Color.red : Color.primary)
                     .textSelection(.enabled)
@@ -184,7 +184,7 @@ struct VerificationDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("Test").font(.headline)
+            Text("Tests").font(.headline)
             if let verification {
                 HStack {
                     Label(verification.status.label, systemImage: verification.status == .passed ? "checkmark.circle" : "exclamationmark.circle")
@@ -195,7 +195,7 @@ struct VerificationDetails: View {
                 }
                 .font(.caption)
                 if let revision, revision != verification.revision {
-                    Label("Risultato riferito a un diff precedente", systemImage: "arrow.clockwise")
+                    Label("This result is for a previous diff.", systemImage: "arrow.clockwise")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Text(verification.command).font(.callout.monospaced()).textSelection(.enabled)
@@ -208,10 +208,10 @@ struct VerificationDetails: View {
                         .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
                 }
                 if verification.truncated == true {
-                    Text("Log mostrato fino a 64 KiB").font(.caption).foregroundStyle(.secondary)
+                    Text("Log limited to 64 KiB").font(.caption).foregroundStyle(.secondary)
                 }
             } else {
-                Text("Non eseguiti").foregroundStyle(.secondary)
+                Text("Not run").foregroundStyle(.secondary)
             }
         }
     }

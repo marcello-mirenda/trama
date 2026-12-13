@@ -19,9 +19,9 @@ func (DemoRunner) Run(ctx context.Context, directory, prompt string, _ func(Acti
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		name := "trama-proposta.md"
+		name := "trama-proposal.md"
 		if index > 1 {
-			name = fmt.Sprintf("trama-proposta-%d.md", index)
+			name = fmt.Sprintf("trama-proposal-%d.md", index)
 		}
 		file, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 		if errors.Is(err, os.ErrExist) {
@@ -30,10 +30,10 @@ func (DemoRunner) Run(ctx context.Context, directory, prompt string, _ func(Acti
 		if err != nil {
 			return "", err
 		}
-		_, writeErr := fmt.Fprintf(file, "# Proposta dimostrativa\n\n%s\n", prompt)
+		_, writeErr := fmt.Fprintf(file, "# Demo proposal\n\n%s\n", prompt)
 		if err := errors.Join(writeErr, file.Close()); err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("L’agente dimostrativo ha scritto l’obiettivo in %s.", name), nil
+		return fmt.Sprintf("The demo agent wrote the task objective to %s.", name), nil
 	}
 }

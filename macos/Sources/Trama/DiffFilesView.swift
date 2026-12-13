@@ -31,7 +31,7 @@ struct DiffFilesView: View {
                 }
                 .tag(file.path)
             }
-            .accessibilityLabel("File modificati")
+            .accessibilityLabel("Changed files")
             .frame(minWidth: 155, idealWidth: 185, maxWidth: 245)
 
             patch.frame(minWidth: 290, maxWidth: .infinity, maxHeight: .infinity)
@@ -43,7 +43,7 @@ struct DiffFilesView: View {
     private var inline: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Text(files.count == 1 ? "1 file modificato" : "\(files.count) file modificati")
+                Text(files.count == 1 ? "1 file changed" : "\(files.count) files changed")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .fixedSize()
@@ -53,7 +53,7 @@ struct DiffFilesView: View {
                     Spacer(minLength: 0)
                     Text(file.statusLabel).font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Picker("File modificato", selection: $selectedPath) {
+                    Picker("Changed file", selection: $selectedPath) {
                         ForEach(files) { file in
                             Text("\(file.path) · \(file.statusLabel)").tag(Optional(file.path))
                         }
@@ -61,7 +61,7 @@ struct DiffFilesView: View {
                     .labelsHidden()
                     .pickerStyle(.menu)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .help(selectedPath ?? "File modificato")
+                    .help(selectedPath ?? "Changed file")
                 }
             }
             .padding(.horizontal, 12)
@@ -84,12 +84,12 @@ struct DiffFilesView: View {
                         .frame(minWidth: viewport.size.width, minHeight: viewport.size.height, alignment: .topLeading)
                 }
             }
-            .accessibilityLabel("Diff di \(file.path)")
+            .accessibilityLabel("Diff for \(file.path)")
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(Color(nsColor: .textBackgroundColor))
             .id(file.path)
         } else {
-            ContentUnavailableView("Nessun file modificato", systemImage: "doc.text")
+            ContentUnavailableView("No files changed", systemImage: "doc.text")
         }
     }
 }

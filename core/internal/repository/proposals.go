@@ -59,13 +59,13 @@ func (p *Project) saveProposal(ctx context.Context, id, tree string, base target
 	} else if !errors.Is(err, ErrUnknownProposal) {
 		return ProposalBranch{}, err
 	}
-	commit, err := p.commitTree(ctx, tree, "-p", base.commit, "-m", "Proposta Trama", "-m", "Trama-Target: "+base.branch)
+	commit, err := p.commitTree(ctx, tree, "-p", base.commit, "-m", "Trama proposal", "-m", "Trama-Target: "+base.branch)
 	if err != nil {
 		return ProposalBranch{}, err
 	}
 	branch := "trama/" + id
 	refs := fmt.Sprintf("create %s %s\ncreate %s %s\n", headsPrefix+branch, commit, proposalPrefix+id, commit)
-	if _, err := gitRun(ctx, p.root, 0, refs, "update-ref", "-m", "Trama: salva proposta revisionata", "--stdin"); err != nil {
+	if _, err := gitRun(ctx, p.root, 0, refs, "update-ref", "-m", "Trama: save reviewed proposal", "--stdin"); err != nil {
 		return ProposalBranch{}, fmt.Errorf("%w: %w", ErrProposalRef, err)
 	}
 	return ProposalBranch{ID: id, Branch: branch, Target: strings.TrimPrefix(base.branch, headsPrefix), Commit: commit, BaseCommit: base.commit}, nil
@@ -132,7 +132,7 @@ func (p *Project) RestoreProposalBranch(ctx context.Context, id string) error {
 		return ErrProposalRef
 	}
 	input := fmt.Sprintf("verify %s %s\ncreate %s %s\n", proposalPrefix+id, proposal.Commit, ref, proposal.Commit)
-	if _, err := gitRun(ctx, p.root, 0, input, "update-ref", "-m", "Trama: ripristina branch proposta", "--stdin"); err != nil {
+	if _, err := gitRun(ctx, p.root, 0, input, "update-ref", "-m", "Trama: restore proposal branch", "--stdin"); err != nil {
 		return fmt.Errorf("%w: %w", ErrProposalRef, err)
 	}
 	return nil
@@ -187,7 +187,7 @@ func (p *Project) MergeProposal(ctx context.Context, id string) (MergeResult, er
 		if err != nil {
 			return MergeResult{}, fmt.Errorf("%w: %w", ErrIntegration, err)
 		}
-		commit, err = p.commitTree(ctx, strings.TrimSpace(tree), "-p", destination.commit, "-p", proposal.Commit, "-m", "Integra "+proposal.Branch)
+		commit, err = p.commitTree(ctx, strings.TrimSpace(tree), "-p", destination.commit, "-p", proposal.Commit, "-m", "Merge "+proposal.Branch)
 		if err != nil {
 			return MergeResult{}, err
 		}

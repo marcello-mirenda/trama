@@ -27,13 +27,13 @@ func TestGoalSavesOnlyTheReviewedTreeAndMergesExplicitly(t *testing.T) {
 	api := newHandler("test-token", runnerFunc(func(_ context.Context, directory, prompt string) (string, error) {
 		checkout = directory
 		writeFixture(t, filepath.Join(directory, "edit.txt"), prompt+"\n")
-		writeFixture(t, filepath.Join(directory, "new + file.txt"), "file aggiunto\n")
-		return "Modifica, aggiunta ed eliminazione.", os.Remove(filepath.Join(directory, "delete.txt"))
+		writeFixture(t, filepath.Join(directory, "new + file.txt"), "added file\n")
+		return "Edit, add, and delete files.", os.Remove(filepath.Join(directory, "delete.txt"))
 	}), t.TempDir())
 	t.Cleanup(api.Close)
 	project := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", http.StatusOK, map[string]string{"path": root}))
-	start := map[string]string{"projectId": project.ID, "prompt": "modifica di prova"}
-	writeFixture(t, filepath.Join(root, "edit.txt"), "modifica sul ramo originale\n")
+	start := map[string]string{"projectId": project.ID, "prompt": "test edit"}
+	writeFixture(t, filepath.Join(root, "edit.txt"), "edit on the original branch\n")
 	goalRequest(t, api, "POST", "/v1/goals", http.StatusConflict, start)
 	fixtureGit(t, root, "restore", "--", "edit.txt")
 	g := responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", http.StatusCreated, start))
@@ -49,15 +49,15 @@ func TestGoalSavesOnlyTheReviewedTreeAndMergesExplicitly(t *testing.T) {
 	assertOriginal(t, root, base)
 	goalRequest(t, api, "POST", path+"/accept", http.StatusConflict, map[string]string{"revision": "unreviewed"})
 	diff := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", path+"/diff", http.StatusOK, nil))
-	assertDiff(t, diff, "modifica di prova")
+	assertDiff(t, diff, "test edit")
 	accept := map[string]string{"revision": diff.Revision}
 
 	// An edit to the private worktree invalidates the previously displayed proposal.
-	writeFixture(t, filepath.Join(checkout, "edit.txt"), "modifica dopo la revisione\n")
+	writeFixture(t, filepath.Join(checkout, "edit.txt"), "edit after review\n")
 	goalRequest(t, api, "POST", path+"/accept", http.StatusConflict, accept)
 	assertOriginal(t, root, base)
 	updated := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", path+"/diff", http.StatusOK, nil))
-	assertDiff(t, updated, "modifica dopo la revisione")
+	assertDiff(t, updated, "edit after review")
 	if diff.Revision == updated.Revision {
 		t.Fatal("revised content did not change the proposal ID")
 	}
@@ -65,13 +65,13 @@ func TestGoalSavesOnlyTheReviewedTreeAndMergesExplicitly(t *testing.T) {
 	accept["revision"] = updated.Revision
 
 	branchPath := "/v1/projects/" + project.ID + "/proposals/" + g.ID
-	fixtureGit(t, root, "switch", "-c", "altro-ramo")
-	writeFixture(t, filepath.Join(root, "untracked.txt"), "da preservare\n")
+	fixtureGit(t, root, "switch", "-c", "another-branch")
+	writeFixture(t, filepath.Join(root, "untracked.txt"), "keep this file\n")
 	finished := responseAs[goal.Info](t, goalRequest(t, api, "POST", path+"/accept", http.StatusOK, accept))
 	if finished.State != "queued" || finished.ProposalBranch == "" || finished.Warning != "" || fixtureGit(t, root, "rev-parse", "HEAD") != base {
 		t.Fatalf("proposal was not saved separately: %+v", finished)
 	}
-	if fixtureGit(t, root, "rev-parse", "--abbrev-ref", "HEAD") != "altro-ramo" || fixtureGit(t, root, "status", "--porcelain") != "?? untracked.txt" {
+	if fixtureGit(t, root, "rev-parse", "--abbrev-ref", "HEAD") != "another-branch" || fixtureGit(t, root, "status", "--porcelain") != "?? untracked.txt" {
 		t.Fatal("accept changed the checked-out branch or uncommitted files")
 	}
 	if fixtureGit(t, root, "rev-parse", finished.ProposalBranch+"^{tree}") != updated.Revision || fixtureGit(t, root, "rev-parse", finished.ProposalBranch+"^") != base {
@@ -97,7 +97,7 @@ func TestGoalSavesOnlyTheReviewedTreeAndMergesExplicitly(t *testing.T) {
 	goalRequest(t, api, "POST", branchPath+"/merge", http.StatusConflict, nil)
 	goalRequest(t, api, "POST", branchPath+"/restore", http.StatusOK, nil)
 	storedDiff := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", branchPath+"/diff", http.StatusOK, nil))
-	assertDiff(t, storedDiff, "modifica dopo la revisione")
+	assertDiff(t, storedDiff, "edit after review")
 	if storedDiff.Revision != updated.Revision {
 		t.Fatal("branch diff changed the reviewed revision")
 	}
@@ -119,25 +119,25 @@ func TestGoalSavesOnlyTheReviewedTreeAndMergesExplicitly(t *testing.T) {
 func TestDemoGoalDiscardRemovesOnlyItsWorktree(t *testing.T) {
 	root, base := goalFixture(t)
 	linked := filepath.Join(t.TempDir(), "linked")
-	fixtureGit(t, root, "worktree", "add", "-b", "ramo-collegato", linked)
+	fixtureGit(t, root, "worktree", "add", "-b", "linked-branch", linked)
 	api := New("test-token", t.TempDir())
 	t.Cleanup(api.Close)
 	project := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", http.StatusOK, map[string]string{"path": root}))
-	start := map[string]string{"projectId": project.ID, "prompt": "test dello scarto"}
+	start := map[string]string{"projectId": project.ID, "prompt": "test discard"}
 	before := fixtureGit(t, root, "worktree", "list", "--porcelain")
 	g := responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", http.StatusCreated, start))
 	linkedProject := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", http.StatusOK, map[string]string{"path": linked}))
-	goalRequest(t, api, "POST", "/v1/goals", http.StatusConflict, map[string]string{"projectId": linkedProject.ID, "prompt": "obiettivo concorrente"})
+	goalRequest(t, api, "POST", "/v1/goals", http.StatusConflict, map[string]string{"projectId": linkedProject.ID, "prompt": "concurrent task"})
 	path := "/v1/goals/" + g.ID
 	diff := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", path+"/diff", http.StatusOK, nil))
-	if len(diff.Files) != 1 || diff.Files[0].Path != "trama-proposta.md" || !strings.Contains(diff.Files[0].Patch, "+test dello scarto") {
+	if len(diff.Files) != 1 || diff.Files[0].Path != "trama-proposal.md" || !strings.Contains(diff.Files[0].Patch, "+test discard") {
 		t.Fatalf("unexpected demo proposal: %+v", diff)
 	}
 	if fixtureGit(t, root, "worktree", "list", "--porcelain") == before {
 		t.Fatal("the demo did not create an isolated worktree")
 	}
 	assertOriginal(t, root, base)
-	if _, err := os.Stat(filepath.Join(root, "trama-proposta.md")); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, "trama-proposal.md")); !os.IsNotExist(err) {
 		t.Fatalf("the proposed file appeared in the original worktree: %v", err)
 	}
 	discard := responseAs[goal.Info](t, goalRequest(t, api, "POST", path+"/discard", http.StatusOK, nil))
@@ -159,7 +159,7 @@ func TestMergeQueuedBranchesBuildsCleanMergeAndPreservesConflicts(t *testing.T) 
 	root, base := goalFixture(t)
 	api := newHandler("test-token", runnerFunc(func(_ context.Context, directory, prompt string) (string, error) {
 		file := "edit.txt"
-		if prompt == "seconda modifica" {
+		if prompt == "second edit" {
 			file = "keep.txt"
 		}
 		return prompt, os.WriteFile(filepath.Join(directory, file), []byte(prompt+"\n"), 0600)
@@ -179,9 +179,9 @@ func TestMergeQueuedBranchesBuildsCleanMergeAndPreservesConflicts(t *testing.T) 
 		review := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", goalPath+"/diff", http.StatusOK, nil))
 		return responseAs[goal.Info](t, goalRequest(t, api, "POST", goalPath+"/accept", http.StatusOK, map[string]string{"revision": review.Revision}))
 	}
-	first := accept("prima modifica")
-	second := accept("seconda modifica")
-	conflict := accept("modifica incompatibile")
+	first := accept("first edit")
+	second := accept("second edit")
+	conflict := accept("conflicting edit")
 	assertOriginal(t, root, base)
 	branchPath := projectPath + "/proposals/"
 	goalRequest(t, api, "POST", branchPath+first.ID+"/merge", http.StatusOK, nil)
@@ -189,14 +189,14 @@ func TestMergeQueuedBranchesBuildsCleanMergeAndPreservesConflicts(t *testing.T) 
 	if parents := fixtureGit(t, root, "show", "-s", "--format=%P", "HEAD"); parents != first.Commit+" "+second.Commit {
 		t.Fatalf("unexpected merge parents: %s", parents)
 	}
-	for path, want := range map[string]string{"edit.txt": "prima modifica\n", "keep.txt": "seconda modifica\n"} {
+	for path, want := range map[string]string{"edit.txt": "first edit\n", "keep.txt": "second edit\n"} {
 		data, err := os.ReadFile(filepath.Join(root, path))
 		if err != nil || string(data) != want {
 			t.Fatalf("after merge, %s contains %q: %v", path, data, err)
 		}
 	}
 	denied := goalRequest(t, api, "POST", branchPath+conflict.ID+"/merge", http.StatusConflict, nil)
-	if !strings.Contains(denied.Body.String(), "ha conflitti") {
+	if !strings.Contains(denied.Body.String(), "has conflicts") {
 		t.Fatalf("conflict is not reported: %s", denied.Body)
 	}
 	assertOriginal(t, root, secondMerge.Commit)
@@ -223,9 +223,9 @@ func goalFixture(t *testing.T) (string, string) {
 	fixtureGit(t, root, "config", "user.name", "Trama Test")
 	fixtureGit(t, root, "config", "user.email", "test@example.test")
 	fixtureGit(t, root, "config", "commit.gpgsign", "false")
-	writeFixture(t, filepath.Join(root, "edit.txt"), "testo originale\n")
-	writeFixture(t, filepath.Join(root, "delete.txt"), "da eliminare\n")
-	writeFixture(t, filepath.Join(root, "keep.txt"), "da conservare\n")
+	writeFixture(t, filepath.Join(root, "edit.txt"), "original text\n")
+	writeFixture(t, filepath.Join(root, "delete.txt"), "delete this file\n")
+	writeFixture(t, filepath.Join(root, "keep.txt"), "keep this file\n")
 	fixtureGit(t, root, "add", ".")
 	fixtureGit(t, root, "commit", "-m", "Fixture")
 	return root, fixtureGit(t, root, "rev-parse", "HEAD")
@@ -273,9 +273,9 @@ func assertDiff(t *testing.T, proposal repository.Proposal, updatedText string) 
 		files[file.Path] = file
 	}
 	for _, want := range []struct{ path, status, content string }{
-		{"delete.txt", "D", "-da eliminare"},
+		{"delete.txt", "D", "-delete this file"},
 		{"edit.txt", "M", "+" + updatedText},
-		{"new + file.txt", "A", "+file aggiunto"},
+		{"new + file.txt", "A", "+added file"},
 	} {
 		got := files[want.path]
 		if got.Path != want.path || got.Status != want.status || !strings.Contains(got.Patch, want.content) {

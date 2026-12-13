@@ -11,20 +11,20 @@ struct GoalView: View {
     @State private var tab: Tab = .summary
 
     private enum Tab: String, CaseIterable {
-        case summary = "Riepilogo"
+        case summary = "Summary"
         case diff = "Diff"
-        case tests = "Test"
-        case activity = "Attività"
+        case tests = "Tests"
+        case activity = "Activity"
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(workspace.goal?.state == .review ? "Revisione del task" : "Task")
+                Text(workspace.goal?.state == .review ? "Task review" : "Task")
                     .font(.title2.weight(.semibold))
                 Spacer()
                 if workspace.busy { ProgressView().controlSize(.small) }
-                Button("Chiudi") { dismiss() }
+                Button("Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                     .disabled(workspace.busy)
             }
@@ -58,53 +58,53 @@ struct GoalView: View {
             tab = .summary
             command = workspace.goal?.verification?.command ?? workspace.tasks.compactMap(\.verification).first?.command ?? ""
         }
-        .alert("Scartare la proposta?", isPresented: $confirmDiscard) {
-            Button("Annulla", role: .cancel) {}
-            Button("Scarta proposta", role: .destructive) { workspace.discardProposal() }
+        .alert("Discard the proposal?", isPresented: $confirmDiscard) {
+            Button("Cancel", role: .cancel) {}
+            Button("Discard proposal", role: .destructive) { workspace.discardProposal() }
         } message: {
-            Text("Trama eliminerà la copia di lavoro temporanea e le modifiche della proposta.")
+            Text("Trama will delete the temporary worktree and its proposed changes.")
         }
-        .alert("Test non superati", isPresented: $confirmFailedTests) {
-            Button("Annulla", role: .cancel) {}
-            Button("Accetta comunque") { workspace.acceptProposal(confirmFailedTests: true) }
+        .alert("Tests failed", isPresented: $confirmFailedTests) {
+            Button("Cancel", role: .cancel) {}
+            Button("Accept anyway") { workspace.acceptProposal(confirmFailedTests: true) }
         } message: {
-            Text("L’ultimo test eseguito sul diff in revisione non è riuscito.")
+            Text("The last test run for this diff failed.")
         }
     }
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 10) {
             if workspace.agents.isEmpty && workspace.goalError == nil {
-                ProgressView("Ricerca degli agenti…").controlSize(.small)
+                ProgressView("Finding agents…").controlSize(.small)
             } else if !workspace.agents.isEmpty {
-                Picker("Agente", selection: $agentID) {
+                Picker("Agent", selection: $agentID) {
                     ForEach(workspace.agents) { agent in
-                        Text(agent.available ? agent.name : "\(agent.name) (non disponibile)").tag(agent.id)
+                        Text(agent.available ? agent.name : "\(agent.name) (unavailable)").tag(agent.id)
                     }
                 }
                 .disabled(workspace.busy)
             }
-            Text("Descrivi l’obiettivo")
+            Text("Describe the objective")
                 .font(.headline)
             TextEditor(text: $prompt)
                 .font(.body)
                 .padding(6)
                 .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary) }
-                .accessibilityLabel("Descrizione dell’obiettivo")
+                .accessibilityLabel("Task objective")
                 .disabled(workspace.busy)
             Text(agentHelp)
                 .foregroundStyle(.secondary)
             if workspace.hasChanges {
-                Text("Salva il file aperto o scarta le modifiche prima di avviare l’obiettivo.")
+                Text("Save or discard the current file edits before starting the task.")
                     .foregroundStyle(.secondary)
             }
             if prompt.utf8.count > 4096 {
-                Text("Riduci l’obiettivo a 4096 byte o meno.")
+                Text("The objective must fit in 4,096 bytes.")
                     .foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
-                Button("Avvia task") { workspace.startGoal(prompt: prompt, agent: agentID) }
+                Button("Start task") { workspace.startGoal(prompt: prompt, agent: agentID) }
                     .buttonStyle(.borderedProminent)
                     .disabled(workspace.busy || workspace.hasChanges || selectedAgent?.available != true ||
                               prompt.utf8.count > 4096 || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -116,8 +116,8 @@ struct GoalView: View {
 
     private var agentHelp: String {
         if let message = selectedAgent?.message { return message }
-        if agentID == "demo" { return "Il dimostrativo scrive l’obiettivo in un file Markdown nella copia temporanea." }
-        return "Codex usa la sessione della CLI e lavora nella copia Git temporanea. Le modifiche vengono sottoposte a revisione."
+        if agentID == "demo" { return "The demo agent writes the objective to a Markdown file in the temporary worktree." }
+        return "Codex uses your CLI session and works in a temporary Git worktree. You can review its changes before accepting them."
     }
 
     private func activity(_ goal: GoalInfo) -> some View {
@@ -128,10 +128,10 @@ struct GoalView: View {
             GoalActivityView(events: goal.activity ?? [], followsLatest: true)
             HStack {
                 if workspace.goalError != nil {
-                    Button("Aggiorna attività") { workspace.reloadActivity() }
+                    Button("Refresh activity") { workspace.reloadActivity() }
                 }
                 Spacer()
-                Button(goal.stopRequested == true ? "Interruzione in corso…" : "Interrompi", role: .destructive) {
+                Button(goal.stopRequested == true ? "Stopping…" : "Stop", role: .destructive) {
                     workspace.cancelGoal()
                 }
                 .disabled(workspace.busy || goal.stopRequested == true)
@@ -141,7 +141,7 @@ struct GoalView: View {
 
     private func review(_ goal: GoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Sezione della revisione", selection: $tab) {
+            Picker("Review section", selection: $tab) {
                 ForEach(Tab.allCases.filter { $0 != .activity || goal.activity?.isEmpty == false }, id: \.self) {
                     Text($0.rawValue).tag($0)
                 }
@@ -155,14 +155,14 @@ struct GoalView: View {
                 case .diff:
                     if let proposal = workspace.proposal {
                         if proposal.files.isEmpty {
-                            ContentUnavailableView("Nessuna modifica da integrare", systemImage: "doc")
+                            ContentUnavailableView("No changes to merge", systemImage: "doc")
                         } else {
                             DiffFilesView(files: proposal.files)
                         }
                     } else if workspace.busy {
-                        ProgressView("Caricamento del diff…")
+                        ProgressView("Loading diff…")
                     } else {
-                        ContentUnavailableView("Diff da caricare", systemImage: "doc.text.magnifyingglass")
+                        ContentUnavailableView("Diff not loaded", systemImage: "doc.text.magnifyingglass")
                     }
                 case .tests:
                     tests(goal)
@@ -173,12 +173,12 @@ struct GoalView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             HStack {
-                Button("Aggiorna diff", systemImage: "arrow.clockwise") { workspace.refreshProposal() }
+                Button("Refresh diff", systemImage: "arrow.clockwise") { workspace.refreshProposal() }
                     .disabled(workspace.busy)
                 Spacer()
-                Button("Scarta proposta", role: .destructive) { confirmDiscard = true }
+                Button("Discard proposal", role: .destructive) { confirmDiscard = true }
                     .disabled(workspace.busy)
-                Button("Accetta su branch") {
+                Button("Accept to branch") {
                     if let verification = goal.verification, verification.revision == workspace.proposal?.revision,
                        verification.status != .passed {
                         confirmFailedTests = true
@@ -194,14 +194,14 @@ struct GoalView: View {
 
     private func tests(_ goal: GoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Comando nella copia di lavoro temporanea").font(.callout.weight(.medium))
+            Text("Command to run in the temporary worktree").font(.callout.weight(.medium))
             HStack {
-                TextField("es. go test ./...", text: $command)
+                TextField("e.g. go test ./...", text: $command)
                     .textFieldStyle(.roundedBorder)
                     .font(.body.monospaced())
                     .disabled(workspace.busy)
-                    .accessibilityLabel("Comando di test")
-                Button(workspace.verifying ? "Test in corso…" : "Esegui test") { workspace.verifyProposal(command: command) }
+                    .accessibilityLabel("Test command")
+                Button(workspace.verifying ? "Running tests…" : "Run tests") { workspace.verifyProposal(command: command) }
                     .disabled(workspace.busy || workspace.proposal == nil ||
                               command.utf8.count > 4096 || command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -215,26 +215,26 @@ struct GoalView: View {
     private func result(_ goal: GoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if goal.state == .queued, let branch = goal.proposalBranch {
-                Label("Branch pronto per il merge", systemImage: "arrow.triangle.branch").font(.headline)
+                Label("Branch ready to merge", systemImage: "arrow.triangle.branch").font(.headline)
                 Text("\(branch) → \(goal.branch)")
                     .font(.caption.monospaced()).textSelection(.enabled)
                 if let commit = goal.commit { Text(commit).font(.caption.monospaced()).textSelection(.enabled) }
-                Button("Vai ai branch del repository") { dismiss() }.buttonStyle(.borderedProminent)
+                Button("Show branch in repository") { dismiss() }.buttonStyle(.borderedProminent)
             } else if let commit = goal.mergeCommit ?? goal.commit {
-                Label("Proposta integrata in \(goal.branch)", systemImage: "checkmark.circle")
+                Label("Proposal merged into \(goal.branch)", systemImage: "checkmark.circle")
                     .font(.headline)
                 Text(commit)
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
             } else {
-                Label("Proposta scartata", systemImage: "trash")
+                Label("Proposal discarded", systemImage: "trash")
                     .font(.headline)
             }
             if let warning = goal.warning {
                 Label(warning, systemImage: "exclamationmark.triangle")
             }
             Spacer()
-            Button("Nuovo obiettivo") {
+            Button("New task") {
                 prompt = ""
                 workspace.newGoal()
             }

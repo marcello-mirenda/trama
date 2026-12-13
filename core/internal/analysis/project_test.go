@@ -16,13 +16,13 @@ func TestLoadPreservesEditedReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"# example", "**Go**", "core/go.mod", "## Test individuati", "core/main_test.go"} {
+	for _, part := range []string{"# example", "**Go**", "core/go.mod", "## Detected tests", "core/main_test.go"} {
 		if !strings.Contains(report.Markdown, part) {
 			t.Errorf("missing %q in %s", part, report.Markdown)
 		}
 	}
-	path := filepath.Join(dir, "Analisi.md")
-	const edited = "# Note personali\n"
+	path := filepath.Join(dir, "Analysis.md")
+	const edited = "# Personal notes\n"
 	if err := os.WriteFile(path, []byte(edited), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -37,13 +37,13 @@ func TestLoadMarkdownLimits(t *testing.T) {
 		name, content string
 		valid         bool
 	}{
-		{"exact limit", strings.Repeat("è", maxMarkdown/2), true},
+		{"exact limit", strings.Repeat("¢", maxMarkdown/2), true},
 		{"too large", strings.Repeat("a", maxMarkdown+1), false},
 		{"invalid UTF-8", "\xff", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "Analisi.md"), []byte(tc.content), 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "Analysis.md"), []byte(tc.content), 0600); err != nil {
 				t.Fatal(err)
 			}
 			got, err := Load(dir, nil, repository.Snapshot{})

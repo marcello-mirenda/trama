@@ -22,7 +22,7 @@ func commandLabel(command string) (kind, label string) {
 	}
 	words := commandWords(command)
 	if len(words) == 0 {
-		return "command", "Comando shell"
+		return "command", "Shell command"
 	}
 	name := filepath.Base(words[0])
 	var subcommand string
@@ -35,14 +35,14 @@ func commandLabel(command string) (kind, label string) {
 		case "test":
 			for _, flag := range words[2:] {
 				if key, _, _ := strings.Cut(flag, "="); key == "-cover" || key == "-coverprofile" || key == "-coverpkg" {
-					return "check", "Copertura dei test Go"
+					return "check", "Go test coverage"
 				}
 			}
-			return "check", "Test Go"
+			return "check", "Go tests"
 		case "vet":
-			return "check", "Analisi statica Go"
+			return "check", "Go static analysis"
 		case "build":
-			return "check", "Compilazione Go"
+			return "check", "Go build"
 		}
 	case "swift", "cargo":
 		language := "Swift"
@@ -50,38 +50,38 @@ func commandLabel(command string) (kind, label string) {
 			language = "Rust"
 		}
 		if subcommand == "test" {
-			return "check", "Test " + language
+			return "check", language + " tests"
 		}
 		if subcommand == "build" {
-			return "check", "Compilazione " + language
+			return "check", language + " build"
 		}
 	case "npm", "pnpm", "yarn":
 		if subcommand == "test" || (len(words) > 2 && subcommand == "run" && words[2] == "test") {
-			return "check", "Test con " + name
+			return "check", "Tests with " + name
 		}
 	case "pytest":
-		return "check", "Test Python"
+		return "check", "Python tests"
 	case "python", "python3":
 		if len(words) > 2 && subcommand == "-m" && (words[2] == "pytest" || words[2] == "unittest") {
-			return "check", "Test Python"
+			return "check", "Python tests"
 		}
 	case "git":
 		switch subcommand {
 		case "status":
-			return "command", "Controllo dello stato Git"
+			return "command", "Check Git status"
 		case "diff":
-			return "command", "Lettura del diff Git"
+			return "command", "Read Git diff"
 		case "log":
-			return "command", "Lettura della cronologia Git"
+			return "command", "Read Git history"
 		}
 	case "rg", "grep":
-		return "command", "Ricerca nel progetto"
+		return "command", "Search the project"
 	case "cat", "head", "tail":
-		return "command", "Lettura di file"
+		return "command", "Read files"
 	case "ls", "pwd":
-		return "command", "Esplorazione delle cartelle"
+		return "command", "Browse directories"
 	}
-	return "command", "Comando shell"
+	return "command", "Shell command"
 }
 
 func commandWords(command string) []string {
@@ -131,11 +131,11 @@ func commandDiagnostic(output string, code *int) string {
 	text := strings.ToLower(output)
 	switch {
 	case (code != nil && *code == 127) || strings.Contains(text, "command not found"):
-		return "Comando non trovato."
+		return "Command not found."
 	case strings.Contains(text, "permission denied"), strings.Contains(text, "operation not permitted"):
-		return "Permesso negato durante l’esecuzione."
+		return "Permission denied while running the command."
 	case strings.Contains(text, "no such file or directory"):
-		return "Il comando richiede un file o una cartella assente."
+		return "The command requires a file or directory that does not exist."
 	default:
 		return ""
 	}
@@ -156,12 +156,12 @@ func (event codexEvent) emitFileActivity(roots []string, emit func(ActivityUpdat
 		}
 	}
 	if len(changes) == 1 {
-		title := "File aggiornato"
+		title := "File updated"
 		switch changes[0].Kind {
 		case "add":
-			title = "File aggiunto"
+			title = "File added"
 		case "delete":
-			title = "File eliminato"
+			title = "File deleted"
 		}
 		if len(names) == 1 {
 			title += ": " + names[0]
@@ -173,7 +173,7 @@ func (event codexEvent) emitFileActivity(roots []string, emit func(ActivityUpdat
 	if detail != "" && len(names) < len(changes) {
 		detail += " · …"
 	}
-	emit(ActivityUpdate{Kind: "file", Message: fmt.Sprintf("%d file aggiornati", len(changes)), Detail: detail})
+	emit(ActivityUpdate{Kind: "file", Message: fmt.Sprintf("%d files updated", len(changes)), Detail: detail})
 }
 
 func projectRelativePath(path string, roots []string) string {

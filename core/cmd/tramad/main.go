@@ -33,7 +33,7 @@ func run() error {
 	token := strings.TrimSuffix(string(line), "\n")
 	decoded, err := hex.DecodeString(token)
 	if err != nil || len(decoded) != 32 {
-		return errors.New("token di avvio non valido")
+		return errors.New("invalid startup token")
 	}
 	dataRoot, err := projectdata.DefaultDirectory()
 	if err != nil {
