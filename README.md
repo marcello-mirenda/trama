@@ -2,7 +2,7 @@
 
 Trama è un’app macOS per seguire il lavoro su un repository Git locale. La panoramica raccoglie le informazioni sul progetto e lo storico dei task. Ogni task parte da un obiettivo e può produrre una proposta da rivedere e integrare nel ramo di partenza.
 
-La sezione **File** offre un editor per file UTF-8 fino a 2 MiB e conserva il testo in caso di conflitto con una modifica su disco. Un task può usare Codex per produrre una proposta in un worktree temporaneo. Trama mostra l’attività e il diff per file e permette di accettare o scartare l’intera proposta.
+Da **Repository → File del progetto** puoi aprire l’editor per file UTF-8 fino a 2 MiB. L’editor conserva il testo in caso di conflitto con una modifica su disco. Un task può usare Codex per produrre una proposta in un worktree temporaneo. Trama mostra l’attività e il diff per file e permette di accettare o scartare l’intera proposta.
 
 ## Avvio in sviluppo
 
@@ -13,13 +13,15 @@ Servono macOS 14 o successivo, gli strumenti da riga di comando Apple con Swift 
 open build/Trama.app
 ```
 
-In Trama usa **Apri progetto** (⌘O) e scegli una cartella all’interno di un repository Git. La prima apertura genera `Analisi.md` a partire da README, struttura, manifest e convenzioni di test rilevate localmente. Le aperture successive ricaricano il Markdown salvato. **Mostra Markdown** lo rivela nel Finder. Puoi consultare o modificare i file del repository dalla sezione **File** e salvare con ⌘S.
+In Trama usa **Apri progetto** (⌘O) e scegli una cartella all’interno di un repository Git. La prima apertura genera `Analisi.md` a partire da README, struttura, manifest e convenzioni di test rilevate localmente. Le aperture successive ricaricano il Markdown salvato. **Mostra Markdown** lo rivela nel Finder. Puoi consultare o modificare i file con **File del progetto** e salvare con ⌘S.
 
 Per provare una proposta, apri un ramo con almeno un commit e con il repository pulito. Scegli **Nuovo task**, seleziona **Codex**, scrivi la richiesta e premi **Avvia task**. Puoi seguire l’attività e interrompere l’agente conservando le modifiche già prodotte per la revisione. Nella scheda **Test** puoi eseguire un comando nella copia di lavoro temporanea e consultare esito e log. **Accetta su branch** crea un commit revisionato su un branch locale `trama/<id>` usando il nome e l’email configurati in Git. **Scarta proposta** rimuove il worktree.
 
-In **File → Git** trovi il log dei commit del ramo aperto e i branch dei task da integrare. Puoi aprire il diff di un commit o di una proposta, copiarne l’hash, ripristinare un branch della coda cancellato fuori dall’app e avviare il merge quando il ramo di destinazione è aperto e pulito. Se il ramo è avanzato dopo l’avvio del task, Trama verifica il merge a tre vie prima di aggiornare la copia di lavoro. In caso di conflitti, le modifiche restano sul branch di proposta. [Git merge-tree](https://git-scm.com/docs/git-merge-tree).
+In **Repository** trovi il log dei commit del ramo aperto e i branch dei task, compresi quelli già integrati. Seleziona un branch o un commit per vedere subito il diff nel pannello accanto. Nello stesso pannello puoi copiare l’hash, ripristinare un branch della coda cancellato fuori dall’app e avviare il merge quando il ramo di destinazione è aperto e pulito. Se il ramo è avanzato dopo l’avvio del task, Trama verifica il merge a tre vie prima di aggiornare la copia di lavoro. In caso di conflitti, le modifiche restano sul branch di proposta. [Git merge-tree](https://git-scm.com/docs/git-merge-tree).
 
 Trama usa la CLI Codex installata, inclusa quella distribuita con l’app ChatGPT per macOS. Usa `codex login` se la CLI richiede l’accesso. `TRAMA_CODEX_PATH` permette di indicare il percorso assoluto di un’altra CLI. Codex lavora con il sandbox `workspace-write`, senza accesso di rete per i comandi da lui avviati e senza richieste interattive di approvazione. L’agente **Dimostrativo** resta selezionabile per provare il ciclo Git localmente. [Modalità non interattiva di Codex](https://learn.chatgpt.com/docs/non-interactive-mode), [configurazione del sandbox Codex](https://learn.chatgpt.com/docs/config-file/config-reference).
+
+La scheda **Attività** mette in evidenza i messaggi di Codex, i file aggiornati, le verifiche riconosciute e gli errori. Una voce per comando mostra lo stato e, quando disponibile, l’esito. I comandi di supporto si consultano nei gruppi espandibili. I log completi delle verifiche avviate da Trama restano nella scheda **Test**.
 
 L’analisi e lo storico dei task sono salvati in `~/Library/Application Support/Trama/Projects/<id-progetto>/`, fuori dal repository. Lo storico conserva obiettivo, riepilogo, file coinvolti, commit e ultimo risultato di test con log. `TRAMA_DATA_DIR` permette di scegliere una radice diversa in sviluppo.
 

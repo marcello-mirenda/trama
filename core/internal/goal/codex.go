@@ -75,7 +75,7 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		_ = stdout.Close()
 		return "", fmt.Errorf("avvio di Codex: %w", err)
 	}
-	stream, readErr := readCodex(stdout, emit)
+	stream, readErr := readCodex(stdout, directory, emit)
 	if readErr != nil {
 		cancel()
 	}
@@ -126,17 +126,24 @@ type codexEvent struct {
 		Message string `json:"message"`
 	} `json:"error"`
 	Item struct {
+		ID       string `json:"id"`
 		Type     string `json:"type"`
 		Text     string `json:"text"`
+		Command  string `json:"command"`
+		Status   string `json:"status"`
+		Output   string `json:"aggregated_output"`
 		ExitCode *int   `json:"exit_code"`
 		Changes  []struct {
 			Path string `json:"path"`
+			Kind string `json:"kind"`
 		} `json:"changes"`
 	} `json:"item"`
 }
 
-func readCodex(input io.Reader, emit func(ActivityUpdate)) (codexStream, error) {
+func readCodex(input io.Reader, directory string, emit func(ActivityUpdate)) (codexStream, error) {
 	reader := bufio.NewReaderSize(input, 256*1024)
+	canonical, _ := filepath.EvalSymlinks(directory)
+	roots := []string{directory, canonical}
 	var stream codexStream
 	skipping := false
 	for {
@@ -148,7 +155,7 @@ func readCodex(input io.Reader, emit func(ActivityUpdate)) (codexStream, error) 
 		if !skipping && len(line) > 0 {
 			var event codexEvent
 			if json.Unmarshal(line, &event) == nil {
-				stream.consume(event, emit)
+				stream.consume(event, roots, emit)
 			}
 		}
 		skipping = false
@@ -161,7 +168,7 @@ func readCodex(input io.Reader, emit func(ActivityUpdate)) (codexStream, error) 
 	}
 }
 
-func (stream *codexStream) consume(event codexEvent, emit func(ActivityUpdate)) {
+func (stream *codexStream) consume(event codexEvent, roots []string, emit func(ActivityUpdate)) {
 	switch event.Type {
 	case "turn.started":
 		emit(ActivityUpdate{Kind: "status", Message: "Codex ha iniziato a lavorare."})
@@ -173,8 +180,8 @@ func (stream *codexStream) consume(event codexEvent, emit func(ActivityUpdate)) 
 	case "error":
 		stream.diagnostic = event.Message
 	case "item.started":
-		if event.Item.Type == "command_execution" {
-			emit(ActivityUpdate{Kind: "command", Message: "Codex sta eseguendo un comando."})
+		if event.Item.Type == "command_execution" && event.Item.ID != "" {
+			emit(event.commandActivity(running))
 		}
 	case "item.completed":
 		switch event.Item.Type {
@@ -184,18 +191,15 @@ func (stream *codexStream) consume(event codexEvent, emit func(ActivityUpdate)) 
 				emit(ActivityUpdate{Kind: "message", Message: displayText(summary, 1200)})
 			}
 		case "file_change":
-			if count := len(event.Item.Changes); count == 1 {
-				path := displayText(event.Item.Changes[0].Path, 240)
-				if path != "" {
-					emit(ActivityUpdate{Kind: "file", Message: "File aggiornato: " + path})
-				}
-			} else if count > 1 {
-				emit(ActivityUpdate{Kind: "file", Message: fmt.Sprintf("Codex ha aggiornato %d file.", count)})
-			}
+			event.emitFileActivity(roots, emit)
 		case "command_execution":
-			if event.Item.ExitCode != nil {
-				emit(ActivityUpdate{Kind: "command", Message: fmt.Sprintf("Comando terminato con codice %d.", *event.Item.ExitCode)})
+			state := "finished"
+			if event.Item.Status == "failed" || (event.Item.ExitCode != nil && *event.Item.ExitCode != 0) {
+				state = "failed"
+			} else if event.Item.ExitCode != nil {
+				state = "succeeded"
 			}
+			emit(event.commandActivity(state))
 		}
 	}
 }

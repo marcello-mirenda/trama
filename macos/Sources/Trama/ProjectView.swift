@@ -6,16 +6,19 @@ struct ProjectView: View {
     @State private var selectedTask: String?
     @State private var showsGoal = false
     @State private var gitTab: GitPaneTab = .commits
+    @State private var selectedBranch: String?
+    @State private var selectedCommit: String?
+    @State private var showsProjectFiles = false
 
     private enum Page: String, CaseIterable, Identifiable {
-        case overview, tasks, files
+        case overview, tasks, repository
         var id: Self { self }
 
         var label: String {
             switch self {
             case .overview: "Panoramica"
             case .tasks: "Task"
-            case .files: "File"
+            case .repository: "Repository"
             }
         }
 
@@ -23,7 +26,7 @@ struct ProjectView: View {
             switch self {
             case .overview: "square.grid.2x2"
             case .tasks: "list.bullet.rectangle"
-            case .files: "folder"
+            case .repository: "arrow.triangle.branch"
             }
         }
     }
@@ -39,7 +42,7 @@ struct ProjectView: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    if item == .files, workspace.hasChanges {
+                    if item == .repository, workspace.hasChanges {
                         Image(systemName: "circle.fill").font(.system(size: 6))
                             .accessibilityLabel("Modifiche non salvate")
                     }
@@ -57,8 +60,12 @@ struct ProjectView: View {
                     DashboardView(project: project, tasks: workspace.tasks, busy: workspace.busy, openTask: showTask, goalAction: openGoal)
                 case .tasks:
                     TaskHistoryView(workspace: workspace, selection: $selectedTask, openGoal: openGoal)
-                case .files:
-                    FileBrowserView(workspace: workspace, gitTab: $gitTab)
+                case .repository:
+                    GitPane(
+                        workspace: workspace, project: project, tab: $gitTab,
+                        selectedBranch: $selectedBranch, selectedCommit: $selectedCommit,
+                        showsProjectFiles: $showsProjectFiles
+                    )
                 }
             } else {
                 ContentUnavailableView {
@@ -81,7 +88,7 @@ struct ProjectView: View {
                 if workspace.busy { ProgressView().controlSize(.small) }
                 Button("Aggiorna progetto", systemImage: "arrow.clockwise") { workspace.refresh() }
                     .disabled(workspace.project == nil || workspace.busy)
-                if page == .files {
+                if page == .repository && showsProjectFiles {
                     Button("Salva file", systemImage: "square.and.arrow.down") { workspace.save() }
                         .disabled(!workspace.hasChanges || workspace.busy)
                 }
@@ -90,7 +97,10 @@ struct ProjectView: View {
         .onChange(of: workspace.project?.id) {
             page = .overview
             selectedTask = nil
-            gitTab = .commits
+            gitTab = workspace.project?.proposals?.isEmpty == false ? .branches : .commits
+            selectedBranch = nil
+            selectedCommit = nil
+            showsProjectFiles = false
         }
         .sheet(isPresented: $showsGoal, onDismiss: selectLatestTask) { GoalView(workspace: workspace) }
         .alert("Modifiche non salvate", isPresented: showDiscard, presenting: workspace.pendingAction) { action in
@@ -120,7 +130,9 @@ struct ProjectView: View {
         guard let goal = workspace.goal else { return }
         if goal.state == .queued {
             gitTab = .branches
-            page = .files
+            selectedBranch = goal.id
+            showsProjectFiles = false
+            page = .repository
         } else {
             showTask(goal.id)
         }

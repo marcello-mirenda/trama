@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -61,13 +62,18 @@ type Agent struct {
 }
 
 type ActivityUpdate struct {
-	Kind    string `json:"kind"`
-	Message string `json:"message"`
+	Kind     string `json:"kind"`
+	Message  string `json:"message"`
+	Detail   string `json:"detail,omitempty"`
+	State    string `json:"state,omitempty"`
+	ExitCode *int   `json:"exitCode,omitempty"`
+	itemID   string
 }
 
 type Activity struct {
-	ID   int   `json:"id"`
-	Time int64 `json:"time"`
+	ID         int   `json:"id"`
+	Time       int64 `json:"time"`
+	FinishedAt int64 `json:"finishedAt,omitempty"`
 	ActivityUpdate
 }
 
@@ -211,10 +217,12 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 	g.info.State = inReview
 	g.info.Outcome = "completed"
 	g.info.Summary = summary
+	unfinished := "unknown"
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
 		g.info.Outcome = interrupted
 		g.info.Summary = "Esecuzione interrotta. Le modifiche già prodotte sono disponibili nella revisione."
+		unfinished = interrupted
 	case err != nil:
 		log.Printf("agente locale: %v", err)
 		g.info.Outcome = "failed"
@@ -225,6 +233,7 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 		}
 		g.addEvent(ActivityUpdate{Kind: "error", Message: g.info.Summary})
 	}
+	g.finishActivity(unfinished)
 	g.addEvent(ActivityUpdate{Kind: "status", Message: "Copia di lavoro pronta per la revisione."})
 	s.record(&g.info)
 	return g.info
@@ -232,12 +241,55 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 
 func (g *execution) addEvent(update ActivityUpdate) {
 	const maxEvents = 80
-	g.nextEvent++
-	g.info.UpdatedAt = time.Now().UnixMilli()
-	if len(g.info.Activity) >= maxEvents {
-		g.info.Activity = g.info.Activity[1:]
+	now := time.Now().UnixMilli()
+	if update.itemID != "" {
+		for i, old := range g.info.Activity {
+			if old.itemID != update.itemID {
+				continue
+			}
+			if update.State == running {
+				return
+			}
+			if update.Message == "" {
+				update.Kind, update.Message = old.Kind, old.Message
+			}
+			// Readers may be encoding an earlier snapshot of the activity slice.
+			g.info.Activity = slices.Clone(g.info.Activity)
+			g.info.Activity[i] = Activity{ID: old.ID, Time: old.Time, FinishedAt: now, ActivityUpdate: update}
+			g.info.UpdatedAt = now
+			return
+		}
 	}
-	g.info.Activity = append(g.info.Activity, Activity{ID: g.nextEvent, Time: g.info.UpdatedAt, ActivityUpdate: update})
+	if len(g.info.Activity) >= maxEvents {
+		index := slices.IndexFunc(g.info.Activity, func(event Activity) bool {
+			return event.Kind == "command" && event.State != "failed" && event.State != running
+		})
+		if index < 0 {
+			if update.Kind == "command" && update.State != "failed" && update.State != running {
+				return
+			}
+			index = 0
+		}
+		g.info.Activity = slices.Delete(slices.Clone(g.info.Activity), index, index+1)
+	}
+	if update.Message == "" {
+		update.Message = "Comando shell"
+	}
+	g.nextEvent++
+	g.info.UpdatedAt = now
+	g.info.Activity = append(g.info.Activity, Activity{ID: g.nextEvent, Time: now, ActivityUpdate: update})
+}
+
+func (g *execution) finishActivity(state string) {
+	if !slices.ContainsFunc(g.info.Activity, func(event Activity) bool { return event.State == running }) {
+		return
+	}
+	g.info.Activity = slices.Clone(g.info.Activity)
+	for i, event := range g.info.Activity {
+		if event.State == running {
+			g.info.Activity[i].State = state
+		}
+	}
 }
 
 func (s *Service) Cancel(id string) (Info, error) {

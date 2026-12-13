@@ -61,19 +61,51 @@ struct AgentOption: Decodable, Identifiable {
     let message: String?
 }
 
-struct GoalActivity: Decodable, Identifiable {
+struct GoalActivity: Decodable, Identifiable, Equatable {
+    enum State: String, Decodable {
+        case running, succeeded, failed, finished, interrupted, unknown
+
+        var label: String {
+            switch self {
+            case .running: "In corso"
+            case .succeeded: "Riuscito"
+            case .failed: "Fallito"
+            case .finished: "Terminato"
+            case .interrupted: "Interrotto"
+            case .unknown: "Esito non rilevato"
+            }
+        }
+    }
+
     let id: Int
     let time: Int64
     let kind: String
     let message: String
+    let detail: String?
+    let state: State?
+    let exitCode: Int?
+    let finishedAt: Int64?
 
     var date: Date { Date(timeIntervalSince1970: Double(time) / 1000) }
+    var duration: Duration? {
+        guard let finishedAt, finishedAt - time >= 1000 else { return nil }
+        return .milliseconds(finishedAt - time)
+    }
+
+    var failed: Bool {
+        if state == .failed || kind == "error" { return true }
+        guard state == nil, kind == "command", message.hasSuffix("."),
+              let code = message.dropLast().split(separator: " ").last.flatMap({ Int($0) }),
+              message.hasPrefix("Comando terminato con codice ") else { return false }
+        return code != 0
+    }
 
     var icon: String {
         switch kind {
         case "message": "text.bubble"
         case "file": "doc.text"
         case "command": "terminal"
+        case "check": "testtube.2"
         case "error": "exclamationmark.triangle"
         default: "circle.dotted"
         }

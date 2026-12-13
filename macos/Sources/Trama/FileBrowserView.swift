@@ -2,25 +2,20 @@ import SwiftUI
 
 struct FileBrowserView: View {
     @ObservedObject var workspace: Workspace
-    @Binding var gitTab: GitPaneTab
     @State private var expandedFolders: Set<String> = []
 
     var body: some View {
         HSplitView {
             browser.frame(minWidth: 160, idealWidth: 210, maxWidth: 265, maxHeight: .infinity)
-            VStack(spacing: 0) {
-                Group {
-                    if let path = workspace.openPath {
-                        editor(path: path)
-                    } else {
-                        ContentUnavailableView("Seleziona un file", systemImage: "doc.text")
-                    }
+            Group {
+                if let path = workspace.openPath {
+                    editor(path: path)
+                } else {
+                    ContentUnavailableView("Seleziona un file", systemImage: "doc.text")
                 }
-                .frame(minWidth: 305, maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(nsColor: .textBackgroundColor))
-                Divider()
-                GitPane(workspace: workspace, tab: $gitTab)
             }
+            .frame(minWidth: 305, maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .textBackgroundColor))
         }
         .onChange(of: workspace.openPath, initial: true) { expandSelectedFile() }
     }

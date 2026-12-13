@@ -219,7 +219,7 @@ struct GoalView: View {
                 Text("\(branch) → \(goal.branch)")
                     .font(.caption.monospaced()).textSelection(.enabled)
                 if let commit = goal.commit { Text(commit).font(.caption.monospaced()).textSelection(.enabled) }
-                Button("Vai ai branch in File") { dismiss() }.buttonStyle(.borderedProminent)
+                Button("Vai ai branch del repository") { dismiss() }.buttonStyle(.borderedProminent)
             } else if let commit = goal.mergeCommit ?? goal.commit {
                 Label("Proposta integrata in \(goal.branch)", systemImage: "checkmark.circle")
                     .font(.headline)

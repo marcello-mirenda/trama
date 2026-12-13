@@ -10,10 +10,13 @@ struct GoalActivityView: View {
         } else {
             ScrollViewReader { reader in
                 ScrollView {
-                    GoalActivityRows(events: events).padding(14)
+                    VStack(spacing: 0) {
+                        GoalActivityRows(events: events).padding(14)
+                        Color.clear.frame(height: 1).id("activity-end").accessibilityHidden(true)
+                    }
                 }
-                .onChange(of: events.last?.id, initial: true) {
-                    if followsLatest, let id = events.last?.id { reader.scrollTo(id, anchor: .bottom) }
+                .onChange(of: events, initial: true) {
+                    if followsLatest { reader.scrollTo("activity-end", anchor: .bottom) }
                 }
                 .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
             }
@@ -25,23 +28,102 @@ struct GoalActivityRows: View {
     let events: [GoalActivity]
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 9) {
-            ForEach(events) { event in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: event.icon)
-                        .frame(width: 17)
-                        .foregroundStyle(event.kind == "error" ? Color.red : Color.secondary)
-                        .accessibilityHidden(true)
-                    Text(event.message)
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(event.date, format: .dateTime.hour().minute().second())
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+        LazyVStack(alignment: .leading, spacing: 10) {
+            ForEach(sections) { section in
+                if section.isRoutine {
+                    RoutineCommands(events: section.events)
+                } else if let event = section.events.first {
+                    ActivityLine(event: event)
                 }
-                .font(.callout)
-                .id(event.id)
             }
         }
+    }
+
+    private struct Section: Identifiable {
+        let id: Int
+        let isRoutine: Bool
+        var events: [GoalActivity]
+    }
+
+    private var sections: [Section] {
+        var result: [Section] = []
+        for event in events {
+            let routine = event.kind == "command" && !event.failed
+            if routine, let index = result.indices.last, result[index].isRoutine {
+                result[index].events.append(event)
+            } else {
+                result.append(Section(id: event.id, isRoutine: routine, events: [event]))
+            }
+        }
+        return result
+    }
+}
+
+private struct RoutineCommands: View {
+    let events: [GoalActivity]
+    @State private var expanded = false
+
+    private var running: Int { events.filter { $0.state == .running }.count }
+    private var legacy: Bool { events.contains { $0.state == nil } }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(events) { ActivityLine(event: $0) }
+            }
+            .padding(.top, 8)
+        } label: {
+            HStack(spacing: 8) {
+                Label(legacy ? "Eventi dei comandi (\(events.count))" : "Comandi di supporto (\(events.count))", systemImage: "terminal")
+                    .font(.callout.weight(.medium))
+                Spacer(minLength: 4)
+                if running > 0 {
+                    Text("\(running) in corso").font(.caption)
+                }
+            }
+            .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
+    }
+}
+
+private struct ActivityLine: View {
+    let event: GoalActivity
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: event.icon)
+                .frame(width: 17)
+                .foregroundStyle(event.failed ? Color.red : Color.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(event.message)
+                    .fontWeight(event.kind == "check" || event.failed ? .medium : .regular)
+                    .textSelection(.enabled)
+                if let detail = event.detail {
+                    Text(detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if let state = event.state {
+                Text(outcome(for: state))
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(event.failed ? Color.red : state == .succeeded ? Color.green : Color.secondary)
+                    .fixedSize()
+            }
+            Text(event.date, format: .dateTime.hour().minute().second())
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .fixedSize()
+        }
+        .font(.callout)
+    }
+
+    private func outcome(for state: GoalActivity.State) -> String {
+        if state == .failed, let code = event.exitCode { return "Fallito · codice \(code)" }
+        if let duration = event.duration { return "\(state.label) · \(duration.formatted(.time(pattern: .minuteSecond)))" }
+        return state.label
     }
 }
