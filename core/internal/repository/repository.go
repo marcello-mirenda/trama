@@ -23,12 +23,20 @@ var (
 	ErrInvalidPath    = errors.New("invalid project path")
 )
 
+type Commit struct {
+	Hash    string `json:"hash"`
+	Author  string `json:"author"`
+	Date    string `json:"date"`
+	Subject string `json:"subject"`
+}
+
 type Snapshot struct {
-	ID     string   `json:"id"`
-	Root   string   `json:"root"`
-	Branch string   `json:"branch"`
-	Dirty  bool     `json:"dirty"`
-	Files  []string `json:"files"`
+	Commits []Commit `json:"commits"`
+	ID      string   `json:"id"`
+	Root    string   `json:"root"`
+	Branch  string   `json:"branch"`
+	Dirty   bool     `json:"dirty"`
+	Files   []string `json:"files"`
 }
 
 type Service struct {
@@ -100,6 +108,9 @@ func (p *Project) Snapshot(ctx context.Context) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	for record := range strings.SplitSeq(status, "\x00") {
+		if oid, found := strings.CutPrefix(record, "# branch.oid "); found {
+			snapshot.Commits = recentCommits(ctx, p.root, oid)
+		}
 		if branch, found := strings.CutPrefix(record, "# branch.head "); found {
 			snapshot.Branch = branch
 		}
@@ -129,6 +140,26 @@ func (p *Project) Snapshot(ctx context.Context) (Snapshot, error) {
 	}
 	sort.Strings(snapshot.Files)
 	return snapshot, nil
+}
+
+// A nil slice signals unavailable history without blocking the editor.
+func recentCommits(ctx context.Context, root, oid string) []Commit {
+	commits := []Commit{}
+	if oid == "(initial)" {
+		return commits
+	}
+	log, err := gitOutput(ctx, root, 1<<20, "log", "-50", "--no-show-signature", "--no-notes", "-z", "--format=%H%x00%an%x00%aI%x00%s", oid, "--")
+	if err != nil {
+		return nil
+	}
+	fields := strings.Split(strings.TrimSuffix(log, "\x00"), "\x00")
+	if len(fields)%4 != 0 {
+		return nil
+	}
+	for i := 0; i < len(fields); i += 4 {
+		commits = append(commits, Commit{Hash: fields[i], Author: fields[i+1], Date: fields[i+2], Subject: fields[i+3]})
+	}
+	return commits
 }
 
 func git(ctx context.Context, directory string, args ...string) (string, error) {

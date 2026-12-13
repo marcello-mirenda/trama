@@ -26,6 +26,7 @@ func TestProjectEditor(t *testing.T) {
 		}
 	}
 	git("init", "--template=", "--initial-branch=main")
+	git("-c", "user.name=Trama Test", "-c", "user.email=test@example.test", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "Inizio")
 	name := "src/file + prova.txt"
 	file := filepath.Join(root, name)
 	if err := os.Mkdir(filepath.Dir(file), 0700); err != nil {
@@ -56,6 +57,12 @@ func TestProjectEditor(t *testing.T) {
 	response := request("POST", "/v1/projects/open", "test-token", open)
 	assertStatus(t, response, http.StatusOK)
 	project := responseAs[repository.Snapshot](t, response)
+	if len(project.Commits) != 2 || project.Commits[0].Subject != "Fixture" || project.Commits[1].Subject != "Inizio" {
+		t.Fatalf("unexpected commit order: %+v", project.Commits)
+	}
+	if project.Commits[0].Author != "Trama Test" || project.Commits[0].Hash == "" || project.Commits[0].Date == "" {
+		t.Fatalf("unexpected history: %+v", project.Commits)
+	}
 	if project.Branch != "main" || project.Dirty || !slices.Equal(project.Files, []string{name}) {
 		t.Fatalf("unexpected project: %+v", project)
 	}

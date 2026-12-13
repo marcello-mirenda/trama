@@ -1,12 +1,20 @@
 import CFNetwork
 import Foundation
 
+struct GitCommit: Decodable {
+    let hash: String
+    let author: String
+    let date: String
+    let subject: String
+}
+
 struct ProjectSnapshot: Decodable {
     let id: String
     let root: String
     let branch: String
     let dirty: Bool
     let files: [String]
+    let commits: [GitCommit]?
     let activeGoal: GoalInfo?
     let analysis: ProjectAnalysis?
     let tasks: [GoalInfo]
