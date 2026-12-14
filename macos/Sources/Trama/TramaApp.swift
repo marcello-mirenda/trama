@@ -10,6 +10,7 @@ struct TramaApp: App {
         Window("Trama", id: "workspace") {
             ProjectView(workspace: workspace)
                 .environment(\.locale, Locale(identifier: "en"))
+                .fontDesign(.monospaced)
                 .preferredColorScheme(.dark)
                 .foregroundStyle(TramaTheme.text)
                 .tint(TramaTheme.accent)

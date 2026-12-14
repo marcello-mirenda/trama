@@ -56,14 +56,14 @@ struct DashboardView: View {
     }
 
     private var header: some View {
-        let shape = RoundedRectangle(cornerRadius: 16)
+        let shape = RoundedRectangle(cornerRadius: 6)
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
                 Image(systemName: "folder")
                     .font(.system(size: 23, weight: .medium))
                     .foregroundStyle(TramaTheme.accent)
                     .frame(width: 50, height: 50)
-                    .background(TramaTheme.selection, in: RoundedRectangle(cornerRadius: 12))
+                    .background(TramaTheme.selection, in: RoundedRectangle(cornerRadius: 4))
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(URL(fileURLWithPath: project.root).lastPathComponent)
