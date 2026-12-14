@@ -9,7 +9,7 @@ struct FileBrowserView: View {
             browser.frame(minWidth: 160, idealWidth: 210, maxWidth: 265, maxHeight: .infinity)
             Group {
                 if let path = workspace.openPath {
-                    editor(path: path)
+                    ProjectFileEditor(workspace: workspace, path: path)
                 } else {
                     ContentUnavailableView("Select a file", systemImage: "doc.text")
                 }
@@ -56,17 +56,33 @@ struct FileBrowserView: View {
         .background(TramaTheme.sidebar)
     }
 
-    private func editor(path: String) -> some View {
+    private func expandSelectedFile() {
+        guard let path = workspace.openPath else { return }
+        var prefix = ""
+        for component in path.split(separator: "/").dropLast() {
+            prefix = prefix.isEmpty ? String(component) : "\(prefix)/\(component)"
+            expandedFolders.insert(prefix)
+        }
+    }
+}
+
+struct ProjectFileEditor: View {
+    @ObservedObject var workspace: Workspace
+    let path: String
+    var title: String? = nil
+    var icon = "doc.text"
+
+    var body: some View {
         let name = path.split(separator: "/").last.map(String.init) ?? path
         let folder = path.lastIndex(of: "/").map { String(path[..<$0]) }
 
-        return VStack(spacing: 0) {
+        VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "doc.text")
+                Image(systemName: icon)
                     .foregroundStyle(TramaTheme.accent)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(verbatim: name)
+                    Text(verbatim: title ?? name)
                         .font(.callout.weight(.semibold))
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -100,15 +116,6 @@ struct FileBrowserView: View {
 
             CodeEditor(text: $workspace.text, path: path, isEditable: !workspace.busy)
                 .id(path)
-        }
-    }
-
-    private func expandSelectedFile() {
-        guard let path = workspace.openPath else { return }
-        var prefix = ""
-        for component in path.split(separator: "/").dropLast() {
-            prefix = prefix.isEmpty ? String(component) : "\(prefix)/\(component)"
-            expandedFolders.insert(prefix)
         }
     }
 }

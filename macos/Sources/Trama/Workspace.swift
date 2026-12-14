@@ -10,6 +10,7 @@ final class Workspace: ObservableObject {
 
     @Published private(set) var project: ProjectSnapshot?
     @Published private(set) var files: [FileNode] = []
+    @Published private(set) var skills: [SkillFile] = []
     @Published private(set) var tasks: [GoalInfo] = []
     @Published private(set) var agents: [AgentOption] = []
     @Published private(set) var openPath: String?
@@ -316,7 +317,10 @@ final class Workspace: ObservableObject {
             localChangesError = nil
             localChangesMessage = nil
         }
-        if project?.files != snapshot.files { files = FileNode.tree(snapshot.files) }
+        if project?.files != snapshot.files {
+            files = FileNode.tree(snapshot.files)
+            skills = snapshot.files.compactMap(SkillFile.init(path:))
+        }
         project = snapshot
         tasks = snapshot.tasks
         if goal?.state.isOpen == false, let current = goal,

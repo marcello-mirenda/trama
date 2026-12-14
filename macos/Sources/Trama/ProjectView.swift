@@ -12,13 +12,14 @@ struct ProjectView: View {
     @State private var showsLocalChanges = false
 
     private enum Page: String, CaseIterable, Identifiable {
-        case overview, tasks, repository
+        case overview, tasks, skills, repository
         var id: Self { self }
 
         var label: String {
             switch self {
             case .overview: "Overview"
             case .tasks: "Tasks"
+            case .skills: "Skills"
             case .repository: "Repository"
             }
         }
@@ -27,6 +28,7 @@ struct ProjectView: View {
             switch self {
             case .overview: "square.grid.2x2"
             case .tasks: "list.bullet.rectangle"
+            case .skills: "sparkles"
             case .repository: "arrow.triangle.branch"
             }
         }
@@ -48,7 +50,7 @@ struct ProjectView: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(TramaTheme.muted)
                     }
-                    if item == .repository, workspace.hasChanges {
+                    if workspace.hasChanges, item == (openSkill == nil ? .repository : .skills) {
                         Image(systemName: "circle.fill").font(.system(size: 6))
                             .foregroundStyle(TramaTheme.warning)
                             .accessibilityLabel("Unsaved changes")
@@ -74,6 +76,8 @@ struct ProjectView: View {
                     )
                 case .tasks:
                     TaskHistoryView(workspace: workspace, selection: $selectedTask, openGoal: openGoal)
+                case .skills:
+                    SkillsView(workspace: workspace, openSkill: openSkill)
                 case .repository:
                     GitPane(
                         workspace: workspace, project: project, tab: $gitTab,
@@ -105,7 +109,7 @@ struct ProjectView: View {
                 if workspace.busy { ProgressView().controlSize(.small) }
                 Button("Refresh project", systemImage: "arrow.clockwise") { workspace.refresh() }
                     .disabled(workspace.project == nil || workspace.busy)
-                if page == .repository && showsProjectFiles {
+                if (page == .repository && showsProjectFiles) || (page == .skills && openSkill != nil) {
                     Button("Save File", systemImage: "square.and.arrow.down") { workspace.save() }
                         .disabled(!workspace.hasChanges || workspace.busy)
                 }
@@ -133,6 +137,8 @@ struct ProjectView: View {
             Text(workspace.errorMessage ?? "")
         }
     }
+
+    private var openSkill: SkillFile? { workspace.openPath.flatMap(SkillFile.init(path:)) }
 
     private func openGoal() {
         if workspace.goal?.state.isOpen != true { workspace.newGoal() }

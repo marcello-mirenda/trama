@@ -40,7 +40,7 @@ struct LocalChangesView: View {
                 Label(message, systemImage: "checkmark.circle").foregroundStyle(TramaTheme.success)
             }
             if workspace.hasChanges {
-                Text("Save your open file in Project Files before changing the worktree.")
+                Text("Save your open file before changing the worktree.")
                     .foregroundStyle(TramaTheme.warning)
             }
             if let changes = workspace.localChanges {
