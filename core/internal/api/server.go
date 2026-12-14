@@ -42,6 +42,8 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("GET /v1/projects/{id}/commits/{commit}/diff", s.commitDiff)
 	mux.HandleFunc("GET /v1/projects/{id}/proposals/{proposal}/diff", s.branchDiff)
 	mux.HandleFunc("POST /v1/projects/{id}/proposals/{proposal}/merge", s.mergeBranch)
+	mux.HandleFunc("GET /v1/projects/{id}/proposals/{proposal}/pull-request", s.pullRequest)
+	mux.HandleFunc("POST /v1/projects/{id}/proposals/{proposal}/pull-request", s.pullRequest)
 	mux.HandleFunc("POST /v1/projects/{id}/proposals/{proposal}/restore", s.restoreBranch)
 	mux.HandleFunc("POST /v1/goals", s.startGoal)
 	mux.HandleFunc("GET /v1/agents", s.agents)
@@ -187,6 +189,8 @@ func respond(w http.ResponseWriter, value any, err error) {
 		return
 	}
 	switch {
+	case errors.Is(err, repository.ErrOrigin), errors.Is(err, repository.ErrGitHubAuth), errors.Is(err, repository.ErrPush), errors.Is(err, repository.ErrCreatePR):
+		problem(w, http.StatusConflict, err.Error())
 	case errors.Is(err, repository.ErrInvalidPath):
 		problem(w, http.StatusBadRequest, "The path is invalid.")
 	case errors.Is(err, repository.ErrNotRepository):

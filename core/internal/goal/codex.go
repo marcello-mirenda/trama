@@ -64,7 +64,7 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		"exec", "--sandbox", "workspace-write", "--ignore-user-config", "--ephemeral", "--color", "never", "--json", "--cd", directory, "-")
 	cmd.Dir = directory
 	cmd.Env = append(cmd.Environ(), "TMPDIR="+scratch)
-	cmd.Stdin = strings.NewReader("Work in this worktree. Leave the changes uncommitted for review and do not push. Write progress updates and the final summary in English. Summarize the changes and the tests you actually ran.\n\nObjective:\n" + prompt)
+	cmd.Stdin = strings.NewReader("Work in this worktree. Leave the changes uncommitted for review and do not push. Write progress updates and the final summary in English. Summarize what changed, why the implementation works, and the tests you actually ran.\n\nObjective:\n" + prompt)
 	stderr := &testOutput{}
 	cmd.Stderr = stderr
 	stdout, err := cmd.StdoutPipe()

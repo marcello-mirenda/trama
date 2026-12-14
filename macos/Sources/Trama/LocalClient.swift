@@ -45,6 +45,13 @@ struct GitProposalBranch: Decodable, Identifiable {
     let status: Status
 }
 
+struct PullRequestDraft: Codable {
+    let repository: String
+    let commit: String
+    var title: String
+    var body: String
+}
+
 struct GitMergeResult: Decodable {
     let commit: String?
     let alreadyMerged: Bool
@@ -147,6 +154,17 @@ struct LocalClient {
 
     func commitDiff(project: String, hash: String) async throws -> Proposal {
         try await request("GET", "/v1/projects/\(project)/commits/\(hash)/diff")
+    }
+
+    func pullRequestDraft(project: String, id: String) async throws -> PullRequestDraft {
+        try await request("GET", "/v1/projects/\(project)/proposals/\(id)/pull-request")
+    }
+
+    func publish(project: String, id: String, draft: PullRequestDraft) async throws -> URL {
+        struct Result: Decodable { let url: URL }
+        let result: Result = try await request("POST", "/v1/projects/\(project)/proposals/\(id)/pull-request",
+                                               body: JSONEncoder().encode(draft), timeout: 105)
+        return result.url
     }
 
     func mergeBranch(project: String, id: String) async throws -> GitMergeResult {

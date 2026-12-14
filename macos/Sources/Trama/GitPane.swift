@@ -13,6 +13,7 @@ struct GitPane: View {
     @Binding var selectedCommit: String?
     @Binding var showsProjectFiles: Bool
     @State private var mergeBranch: GitProposalBranch?
+    @State private var prBranch: GitProposalBranch?
 
     private var branches: [GitProposalBranch] { project.proposals ?? [] }
     private var commits: [GitCommit] { project.commits ?? [] }
@@ -45,6 +46,9 @@ struct GitPane: View {
         }
         .onChange(of: commits.map(\.hash), initial: true) {
             if !commits.contains(where: { $0.hash == selectedCommit }) { selectedCommit = commits.first?.hash }
+        }
+        .sheet(item: $prBranch) { branch in
+            PullRequestSheet(client: workspace.repositoryClient, project: project.id, branch: branch)
         }
         .alert("Merge the proposal?", isPresented: showMerge, presenting: mergeBranch) { branch in
             Button("Cancel", role: .cancel) {}
@@ -210,6 +214,10 @@ struct GitPane: View {
                         .buttonStyle(TramaButtonStyle.secondary)
                         .disabled(workspace.busy)
                 } else if branch.status != .merged {
+                    Button("Create PR") { prBranch = branch }
+                        .buttonStyle(TramaButtonStyle.secondary)
+                        .disabled(workspace.busy || (branch.status != .ready && branch.status != .otherBranch))
+                        .help("Review a GitHub pull request before publishing")
                     Button("Merge") { mergeBranch = branch }
                         .buttonStyle(TramaButtonStyle.primary)
                         .disabled(branch.status != .ready || workspace.busy || workspace.hasChanges || project.dirty)

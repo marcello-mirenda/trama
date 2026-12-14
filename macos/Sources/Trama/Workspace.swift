@@ -24,6 +24,7 @@ final class Workspace: ObservableObject {
     @Published var pendingAction: Action?
 
     private var daemon: Daemon?
+    var repositoryClient: LocalClient? { daemon?.client }
     private var document: FileDocument?
     private var goalMonitor: Task<Void, Never>?
     private var projectsWithProposals: Set<String> = []
