@@ -21,7 +21,7 @@ Select a skill to view and edit its Markdown. Use **Save File** or ⌘S to write
 
 1. Commit the skill file and any resources it needs on the branch you want to work from. Trama starts each task in a temporary Git worktree created from that branch's current commit, so saved edits become available to new tasks after you commit them. [Review Go Changes source](../.agents/skills/review-go-changes/SKILL.md)
 2. With a clean working tree, open **New task**, select **Codex**, and choose **Review Go Changes** under **Skill**. This picker entry appears when the skill is committed at `.agents/skills/review-go-changes/SKILL.md` on the checked-out branch. Trama explicitly invokes that copy in the task worktree and records the selection in task history.
-3. Enter the change you want, such as “Preserve the previous configuration if a reload fails and add a regression test,” then click **Start task**.
+3. Enter the change you want, such as “Preserve the previous configuration if a reload fails and add a regression test,” then click **Start task**. If **Brainstorm** is enabled, choose **Generate questions** first and answer any questions that help clarify the objective.
 
 ![New task form with Codex, Review Go Changes, and an example objective about reloading configuration](screenshots/new-task-skill.png)
 

@@ -10,13 +10,51 @@ Trama is a native macOS app for assigning coding tasks to Codex or Claude Code a
 2. **Review and try the changes.** Follow **Activity**, inspect **Diff**, and run **Tests** for the current revision. Use **Preview** to launch a supported macOS build in a separate instance or open a compatible web build on a local address. [Supported preview recipes](docs/using-trama.md#start-and-review-a-task)
 3. **Iterate or integrate.** Choose **Request changes** to continue with the same agent in the same worktree. When the proposal is ready, use **Accept to branch**, then merge it in Trama or open a pull request. You can also discard the proposal.
 
-| Set up a task with Brainstorm | Try the reviewed revision locally |
-| --- | --- |
-| [![New task form with Codex, Review Go Changes, and Brainstorm enabled](docs/screenshots/new-task-skill.png)](docs/screenshots/new-task-skill.png) | [![Task review with the Preview tab open and a web preview ready to open in the browser](docs/screenshots/task-preview.png)](docs/screenshots/task-preview.png) |
-
 Use the **Skills** sidebar to create, edit, or delete project skills for Codex and Claude Code. The **Review Go Changes** skill asks two Codex subagents to check correctness and test coverage in parallel. [Skills and subagents](docs/skills.md)
 
 Switch the app and editor between **Light** and **Black** under **View → Theme**. Trama remembers your choice.
+
+## Screenshots
+
+The screenshots show **Config Lab**, a demo Git project with a small Go configuration loader and a web status page.
+
+| Overview | Tasks |
+| --- | --- |
+| [![Config Lab overview with project analysis and a task in review](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Project task history with the current proposal and earlier tasks](docs/screenshots/tasks.png)](docs/screenshots/tasks.png) |
+
+| Skills | Repository |
+| --- | --- |
+| [![Codex and Claude Code skills with Review Go Changes open in the editor](docs/screenshots/skills.png)](docs/screenshots/skills.png) | [![Task branches with the deployment checklist branch and its diff selected](docs/screenshots/repository.png)](docs/screenshots/repository.png) |
+
+<details>
+<summary>Task setup and review</summary>
+
+| New task | Brainstorm |
+| --- | --- |
+| [![New task form with Codex, Review Go Changes, and Brainstorm enabled](docs/screenshots/new-task-skill.png)](docs/screenshots/new-task-skill.png) | [![Brainstorm questions about configuration reload behavior](docs/screenshots/brainstorm.png)](docs/screenshots/brainstorm.png) |
+
+| Activity | Summary |
+| --- | --- |
+| [![Codex activity with file changes and two reviewers showing their status](docs/screenshots/multiagent-activity.png)](docs/screenshots/multiagent-activity.png) | [![Task review summary with the objective, result, and changed files](docs/screenshots/review-summary.png)](docs/screenshots/review-summary.png) |
+
+| Diff | Tests |
+| --- | --- |
+| [![Review diff showing that a failed reload returns the current configuration](docs/screenshots/review-diff.png)](docs/screenshots/review-diff.png) | [![Tests tab showing a passing Go regression test for the reviewed revision](docs/screenshots/review-tests.png)](docs/screenshots/review-tests.png) |
+
+| Preview |
+| --- |
+| [![Preview tab with the Config Lab site ready to open in the browser](docs/screenshots/task-preview.png)](docs/screenshots/task-preview.png) |
+
+</details>
+
+<details>
+<summary>Project files and local changes</summary>
+
+| Project Files | Local Changes |
+| --- | --- |
+| [![Project file tree with config.go open in the editor](docs/screenshots/project-files.png)](docs/screenshots/project-files.png) | [![Local Changes showing a staged README edit and an untracked notes file](docs/screenshots/local-changes.png)](docs/screenshots/local-changes.png) |
+
+</details>
 
 ## Try it
 
