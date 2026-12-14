@@ -12,6 +12,7 @@ struct GitPane: View {
     @Binding var selectedBranch: String?
     @Binding var selectedCommit: String?
     @Binding var showsProjectFiles: Bool
+    let openLocalChanges: () -> Void
     @State private var mergeBranch: GitProposalBranch?
     @State private var prBranch: GitProposalBranch?
 
@@ -74,6 +75,10 @@ struct GitPane: View {
                     Label(project.branch == "(detached)" ? "Detached HEAD" : project.branch, systemImage: "arrow.triangle.branch")
                         .font(.callout).foregroundStyle(TramaTheme.accent).lineLimit(1)
                         .truncationMode(.middle).help(project.branch)
+                    Button("Local Changes", systemImage: "circle.lefthalf.filled", action: openLocalChanges)
+                        .buttonStyle(TramaButtonStyle.secondary)
+                        .fixedSize()
+                        .disabled(workspace.busy)
                     Button {
                         showsProjectFiles = true
                     } label: {

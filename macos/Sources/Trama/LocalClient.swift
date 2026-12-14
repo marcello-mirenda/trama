@@ -62,6 +62,67 @@ struct ProjectAnalysis: Decodable {
     let markdown: String
 }
 
+enum GitChangeArea: String, CaseIterable, Decodable {
+    case staged, unstaged, untracked
+
+    var title: String { rawValue.capitalized }
+}
+
+struct GitLocalFile: Decodable, Hashable, Identifiable {
+    let path: String
+    let area: GitChangeArea
+    let status: String
+    var id: Self { self }
+}
+
+struct GitStash: Decodable, Identifiable {
+    let commit: String
+    let ref: String
+    let subject: String
+    var id: String { ref }
+}
+
+struct GitLocalChanges: Decodable {
+    let files: [GitLocalFile]
+    let stashes: [GitStash]
+    let dirty: Bool
+    let hasHead: Bool
+    let hasStaged: Bool
+    let inProgress: Bool
+    let hiddenPaths: Bool
+}
+
+enum GitLocalAction {
+    case stage(String), unstage(String), stageAll, commit(String), stash, applyStash(String)
+
+    var body: [String: String] {
+        switch self {
+        case let .stage(path): ["action": "stage", "path": path]
+        case let .unstage(path): ["action": "unstage", "path": path]
+        case .stageAll: ["action": "stageAll"]
+        case let .commit(message): ["action": "commit", "message": message]
+        case .stash: ["action": "stash"]
+        case let .applyStash(commit): ["action": "applyStash", "stash": commit]
+        }
+    }
+
+    var canChangeFiles: Bool {
+        switch self {
+        case .commit, .stash, .applyStash: true
+        case .stage, .unstage, .stageAll: false
+        }
+    }
+
+    var successMessage: String? {
+        switch self {
+        case .commit: "Commit created."
+        case .stash: "Stash saved."
+        case .applyStash: "Stash applied. The saved copy is still available."
+        case .stage, .unstage, .stageAll: nil
+        }
+    }
+}
+
 struct FileDocument: Codable {
     let content: String
     let version: String
@@ -104,6 +165,23 @@ struct LocalClient {
 
     func regenerateAnalysis(project id: String) async throws -> ProjectSnapshot {
         try await request("POST", "/v1/projects/\(id)/analysis")
+    }
+
+    func localChanges(project: String) async throws -> GitLocalChanges {
+        try await request("GET", "/v1/projects/\(project)/changes")
+    }
+
+    func localDiff(project: String, file: GitLocalFile) async throws -> ChangedFile {
+        try await request("GET", "/v1/projects/\(project)/changes/diff", queryItems: [
+            URLQueryItem(name: "path", value: file.path),
+            URLQueryItem(name: "area", value: file.area.rawValue),
+        ])
+    }
+
+    func updateLocalChanges(project: String, action: GitLocalAction) async throws {
+        let _: EmptyResponse = try await request(
+            "POST", "/v1/projects/\(project)/changes", body: JSONEncoder().encode(action.body)
+        )
     }
 
     func read(project: String, path: String) async throws -> FileDocument {
@@ -187,15 +265,17 @@ struct LocalClient {
     }
 
     private func request<Response: Decodable>(
-        _ method: String, _ path: String, filePath: String? = nil, body: Data? = nil, timeout: TimeInterval = 30
+        _ method: String, _ path: String, filePath: String? = nil, body: Data? = nil,
+        queryItems: [URLQueryItem] = [], timeout: TimeInterval = 30
     ) async throws -> Response {
         var address = URLComponents()
         address.scheme = "http"
         address.host = "127.0.0.1"
         address.port = port
         address.path = path
-        if let filePath {
-            address.queryItems = [URLQueryItem(name: "path", value: filePath)]
+        let items = queryItems + (filePath.map { [URLQueryItem(name: "path", value: $0)] } ?? [])
+        if !items.isEmpty {
+            address.queryItems = items
             // Go decodes a literal plus in query strings as a space.
             address.percentEncodedQuery = address.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         }

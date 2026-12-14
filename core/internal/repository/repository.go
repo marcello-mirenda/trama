@@ -104,7 +104,7 @@ func (p *Project) Snapshot(ctx context.Context) (Snapshot, error) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	snapshot := Snapshot{ID: p.id, Root: p.root, Files: []string{}}
-	status, err := git(ctx, p.root, "status", "--porcelain=v2", "--branch", "-z")
+	status, err := git(ctx, p.root, "status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal", "--ignore-submodules=none")
 	if err != nil {
 		return Snapshot{}, err
 	}

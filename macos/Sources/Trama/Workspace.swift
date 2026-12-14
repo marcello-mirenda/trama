@@ -19,6 +19,10 @@ final class Workspace: ObservableObject {
     @Published private(set) var proposal: Proposal?
     @Published private(set) var goalError: String?
     @Published private(set) var gitMessage: String?
+    @Published private(set) var localChanges: GitLocalChanges?
+    @Published private(set) var localChangesError: String?
+    @Published private(set) var localChangesMessage: String?
+    @Published private(set) var localChangesRevision = 0
     @Published private(set) var verifying = false
     @Published var text = ""
     @Published var errorMessage: String?
@@ -89,6 +93,53 @@ final class Workspace: ObservableObject {
         }
     }
 
+    func refreshLocalChanges() {
+        guard !busy, let project, let client = daemon?.client else { return }
+        localChangesError = nil
+        localChangesMessage = nil
+        run(reportError: { self.localChangesError = $0 }) {
+            try await self.reloadLocalChanges(project.id, using: client)
+        }
+    }
+
+    func localDiff(_ file: GitLocalFile) async throws -> ChangedFile {
+        guard let project, let client = daemon?.client else { throw LocalError.unavailable }
+        return try await client.localDiff(project: project.id, file: file)
+    }
+
+    func updateLocalChanges(_ action: GitLocalAction, onSuccess: (() -> Void)? = nil) {
+        guard !busy, !hasChanges, let project, let client = daemon?.client else { return }
+        localChangesError = nil
+        localChangesMessage = nil
+        run(reportError: { self.localChangesError = $0 }) {
+            var failure: Error?
+            do {
+                try await client.updateLocalChanges(project: project.id, action: action)
+                self.localChangesMessage = action.successMessage
+                onSuccess?()
+            } catch {
+                failure = error
+            }
+            if action.canChangeFiles, let path = self.openPath {
+                let updated = try? await client.read(project: project.id, path: path)
+                self.setDocument(updated, path: updated == nil ? nil : path)
+            }
+            do {
+                try await self.reloadLocalChanges(project.id, using: client)
+            } catch {
+                if failure == nil { throw error }
+            }
+            if let failure { throw failure }
+            if self.goal == nil { self.goalError = nil }
+        }
+    }
+
+    private func reloadLocalChanges(_ id: String, using client: LocalClient) async throws {
+        localChanges = try await client.localChanges(project: id)
+        localChangesRevision += 1
+        updateProject(try await client.project(id: id))
+    }
+
     func save() {
         guard hasChanges, let project, let path = openPath, let document, let client = daemon?.client else { return }
         let update = FileDocument(content: text, version: document.version)
@@ -115,11 +166,22 @@ final class Workspace: ObservableObject {
     func startGoal(prompt: String, agent: String) {
         guard !hasChanges, let project, let client = daemon?.client else { return }
         runGoal {
-            let started = try await client.startGoal(project: project.id, prompt: prompt, agent: agent)
+            let started: GoalInfo
+            do {
+                started = try await client.startGoal(project: project.id, prompt: prompt, agent: agent)
+            } catch {
+                if let latest = try? await client.project(id: project.id) { self.updateProject(latest) }
+                throw error
+            }
             self.projectsWithProposals.insert(project.id)
             self.setGoal(started)
             if started.state == .review { self.applyProposal(try await client.review(goal: started.id)) }
         }
+    }
+
+    func refreshGoalProject() {
+        guard let project, let client = daemon?.client else { return }
+        runGoal { self.updateProject(try await client.project(id: project.id)) }
     }
 
     func cancelGoal() {
@@ -247,7 +309,12 @@ final class Workspace: ObservableObject {
     }
 
     private func updateProject(_ snapshot: ProjectSnapshot) {
-        if project?.id != snapshot.id { gitMessage = nil }
+        if project?.id != snapshot.id {
+            gitMessage = nil
+            localChanges = nil
+            localChangesError = nil
+            localChangesMessage = nil
+        }
         if project?.files != snapshot.files { files = FileNode.tree(snapshot.files) }
         project = snapshot
         tasks = snapshot.tasks

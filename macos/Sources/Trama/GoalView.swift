@@ -9,6 +9,7 @@ struct GoalView: View {
     @State private var command = ""
     @State private var agentID = "codex"
     @State private var tab: Tab = .summary
+    @State private var showsLocalChanges = false
 
     private enum Tab: String, CaseIterable {
         case summary = "Summary"
@@ -50,7 +51,10 @@ struct GoalView: View {
         .background(TramaTheme.canvas)
         .interactiveDismissDisabled(workspace.busy)
         .task(id: workspace.goal?.id) {
-            if workspace.goal == nil { await workspace.loadAgents() }
+            if workspace.goal == nil {
+                workspace.refreshGoalProject()
+                await workspace.loadAgents()
+            }
             if workspace.goal?.state == .review && workspace.proposal == nil { workspace.refreshProposal() }
         }
         .onChange(of: workspace.goal?.state) {
@@ -60,6 +64,7 @@ struct GoalView: View {
             tab = .summary
             command = workspace.goal?.verification?.command ?? workspace.tasks.compactMap(\.verification).first?.command ?? ""
         }
+        .sheet(isPresented: $showsLocalChanges) { LocalChangesView(workspace: workspace) }
         .alert("Discard the proposal?", isPresented: $confirmDiscard) {
             Button("Cancel", role: .cancel) {}
             Button("Discard proposal", role: .destructive) { workspace.discardProposal() }
@@ -102,15 +107,23 @@ struct GoalView: View {
                 Text("Save or discard the current file edits before starting the task.")
                     .foregroundStyle(TramaTheme.muted)
             }
+            if workspace.project?.dirty == true {
+                Text("Commit or stash the local changes to start from a clean worktree.")
+                    .foregroundStyle(TramaTheme.warning)
+            }
             if prompt.utf8.count > 4096 {
                 Text("The objective must fit in 4,096 bytes.")
                     .foregroundStyle(TramaTheme.muted)
             }
             HStack {
+                Button("Local Changes", systemImage: "circle.lefthalf.filled") { showsLocalChanges = true }
+                    .buttonStyle(TramaButtonStyle.secondary)
+                    .disabled(workspace.busy)
                 Spacer()
                 Button("Start task") { workspace.startGoal(prompt: prompt, agent: agentID) }
                     .buttonStyle(TramaButtonStyle.primary)
-                    .disabled(workspace.busy || workspace.hasChanges || selectedAgent?.available != true ||
+                    .disabled(workspace.busy || workspace.hasChanges || workspace.project?.dirty == true ||
+                              selectedAgent?.available != true ||
                               prompt.utf8.count > 4096 || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }

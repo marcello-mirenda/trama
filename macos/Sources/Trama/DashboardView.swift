@@ -9,6 +9,7 @@ struct DashboardView: View {
     let openTask: (String) -> Void
     let goalAction: () -> Void
     let regenerateAnalysis: () -> Void
+    let openLocalChanges: () -> Void
 
     private var active: GoalInfo? { tasks.first { $0.state.isOpen } }
 
@@ -87,9 +88,15 @@ struct DashboardView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .foregroundStyle(TramaTheme.accent)
-                Label(project.dirty ? "Local changes" : "Clean worktree", systemImage: project.dirty ? "circle.lefthalf.filled" : "checkmark.circle")
-                    .foregroundStyle(project.dirty ? TramaTheme.warning : TramaTheme.success)
-                    .fixedSize()
+                Button(action: openLocalChanges) {
+                    Label(project.dirty ? "Local changes" : "Clean worktree",
+                          systemImage: project.dirty ? "circle.lefthalf.filled" : "checkmark.circle")
+                        .foregroundStyle(project.dirty ? TramaTheme.warning : TramaTheme.success)
+                }
+                .buttonStyle(TramaButtonStyle.secondary)
+                .help("Manage local changes and saved stashes")
+                .fixedSize()
+                .disabled(busy)
             }
             .font(.callout.weight(.medium))
         }

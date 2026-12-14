@@ -204,18 +204,8 @@ func (p *Project) cleanTarget(ctx context.Context) (target, error) {
 	if err != nil {
 		return target{}, branchError(err)
 	}
-	gitDir, err := git(ctx, p.root, "rev-parse", "--absolute-git-dir")
-	if err != nil {
+	if err := p.checkGitOperation(ctx); err != nil {
 		return target{}, err
-	}
-	for _, marker := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer", "BISECT_START"} {
-		_, err := os.Lstat(filepath.Join(strings.TrimSuffix(gitDir, "\n"), marker))
-		if err == nil {
-			return target{}, ErrGitOperation
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return target{}, err
-		}
 	}
 	state, err := git(ctx, p.root, "status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none")
 	if err != nil {
@@ -225,6 +215,23 @@ func (p *Project) cleanTarget(ctx context.Context) (target, error) {
 		return target{}, ErrDirtyProject
 	}
 	return target{branch: strings.TrimSpace(branch), commit: strings.TrimSpace(commit)}, nil
+}
+
+func (p *Project) checkGitOperation(ctx context.Context) error {
+	gitDir, err := git(ctx, p.root, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return err
+	}
+	for _, marker := range []string{"MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer", "BISECT_START"} {
+		_, err := os.Lstat(filepath.Join(strings.TrimSuffix(gitDir, "\n"), marker))
+		if err == nil {
+			return ErrGitOperation
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 func branchError(err error) error {

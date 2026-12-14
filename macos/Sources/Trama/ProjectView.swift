@@ -9,6 +9,7 @@ struct ProjectView: View {
     @State private var selectedBranch: String?
     @State private var selectedCommit: String?
     @State private var showsProjectFiles = false
+    @State private var showsLocalChanges = false
 
     private enum Page: String, CaseIterable, Identifiable {
         case overview, tasks, repository
@@ -68,7 +69,8 @@ struct ProjectView: View {
                     DashboardView(
                         project: project, tasks: workspace.tasks, busy: workspace.busy,
                         regeneratingAnalysis: workspace.regeneratingAnalysis,
-                        openTask: showTask, goalAction: openGoal, regenerateAnalysis: workspace.regenerateAnalysis
+                        openTask: showTask, goalAction: openGoal, regenerateAnalysis: workspace.regenerateAnalysis,
+                        openLocalChanges: { showsLocalChanges = true }
                     )
                 case .tasks:
                     TaskHistoryView(workspace: workspace, selection: $selectedTask, openGoal: openGoal)
@@ -76,7 +78,7 @@ struct ProjectView: View {
                     GitPane(
                         workspace: workspace, project: project, tab: $gitTab,
                         selectedBranch: $selectedBranch, selectedCommit: $selectedCommit,
-                        showsProjectFiles: $showsProjectFiles
+                        showsProjectFiles: $showsProjectFiles, openLocalChanges: { showsLocalChanges = true }
                     )
                 }
             } else {
@@ -118,6 +120,7 @@ struct ProjectView: View {
             showsProjectFiles = false
         }
         .sheet(isPresented: $showsGoal, onDismiss: selectLatestTask) { GoalView(workspace: workspace) }
+        .sheet(isPresented: $showsLocalChanges) { LocalChangesView(workspace: workspace) }
         .alert("Unsaved changes", isPresented: showDiscard, presenting: workspace.pendingAction) { action in
             Button("Discard changes", role: .destructive) { workspace.perform(action) }
             Button("Cancel", role: .cancel) { workspace.pendingAction = nil }

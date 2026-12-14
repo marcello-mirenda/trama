@@ -37,6 +37,9 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("POST /v1/projects/open", s.openProject)
 	mux.HandleFunc("GET /v1/projects/{id}", s.project)
 	mux.HandleFunc("POST /v1/projects/{id}/analysis", s.project)
+	mux.HandleFunc("GET /v1/projects/{id}/changes", s.localChanges)
+	mux.HandleFunc("POST /v1/projects/{id}/changes", s.updateLocalChanges)
+	mux.HandleFunc("GET /v1/projects/{id}/changes/diff", s.localDiff)
 	mux.HandleFunc("GET /v1/projects/{id}/files", s.readFile)
 	mux.HandleFunc("PUT /v1/projects/{id}/files", s.saveFile)
 	mux.HandleFunc("GET /v1/projects/{id}/tasks/{task}", s.task)
@@ -241,7 +244,21 @@ func respond(w http.ResponseWriter, value any, err error) {
 	case errors.Is(err, goal.ErrReviewNeeded):
 		problem(w, http.StatusConflict, "Refresh the diff and check that the proposal contains changes.")
 	case errors.Is(err, repository.ErrDirtyProject):
-		problem(w, http.StatusConflict, "The repository has local changes. Clean the worktree and try again.")
+		problem(w, http.StatusConflict, "The worktree has local changes. Open Local Changes to commit or stash them.")
+	case errors.Is(err, repository.ErrInvalidLocalAction):
+		problem(w, http.StatusBadRequest, "Choose a valid local change action.")
+	case errors.Is(err, repository.ErrInvalidCommitMessage):
+		problem(w, http.StatusBadRequest, "Enter a commit message of up to 4,096 bytes.")
+	case errors.Is(err, repository.ErrMissingLocalChange):
+		problem(w, http.StatusConflict, "The changes have moved or are already gone. Refresh Local Changes and try again.")
+	case errors.Is(err, repository.ErrUnknownStash):
+		problem(w, http.StatusNotFound, "The selected stash is no longer available.")
+	case errors.Is(err, repository.ErrIgnoredStashPath):
+		problem(w, http.StatusConflict, err.Error())
+	case errors.Is(err, repository.ErrIncompleteStash):
+		problem(w, http.StatusConflict, "Git left some local changes in the worktree. Review the remaining files and check Stashes.")
+	case errors.Is(err, repository.ErrLocalGitCommand):
+		problem(w, http.StatusConflict, err.Error())
 	case errors.Is(err, repository.ErrGitOperation):
 		problem(w, http.StatusConflict, "Finish the Git operation in progress before trying again.")
 	case errors.Is(err, repository.ErrBranchRequired):
