@@ -188,6 +188,17 @@ struct LocalClient {
         try await request("GET", "/v1/projects/\(project)/files", filePath: path)
     }
 
+    func createSkill(project: String, path: String) async throws -> FileDocument {
+        try await request("POST", "/v1/projects/\(project)/skills", filePath: path)
+    }
+
+    func deleteSkill(project: String, path: String, version: String) async throws {
+        let _: EmptyResponse = try await request(
+            "DELETE", "/v1/projects/\(project)/skills", filePath: path,
+            body: JSONEncoder().encode(["version": version])
+        )
+    }
+
     func save(project: String, path: String, document: FileDocument) async throws -> FileDocument {
         try await request(
             "PUT", "/v1/projects/\(project)/files", filePath: path,

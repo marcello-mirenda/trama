@@ -6,6 +6,7 @@ final class Workspace: ObservableObject {
     enum Action {
         case chooseProject
         case openFile(String)
+        case createSkill(String)
     }
 
     @Published private(set) var project: ProjectSnapshot?
@@ -71,12 +72,28 @@ final class Workspace: ObservableObject {
                 self.updateProject(try await client.openProject(at: url.path))
                 self.setDocument(nil, path: nil)
             }
+        case let .createSkill(path):
+            guard let project, let client = daemon?.client else { return }
+            run {
+                let file = try await client.createSkill(project: project.id, path: path)
+                self.setDocument(file, path: path)
+                self.updateProject(try await client.project(id: project.id))
+            }
         case let .openFile(path):
             guard let project, let client = daemon?.client else { return }
             run {
                 let file = try await client.read(project: project.id, path: path)
                 self.setDocument(file, path: path)
             }
+        }
+    }
+
+    func deleteSkill(_ skill: SkillFile) {
+        guard skill.path == openPath, let document, let project, let client = daemon?.client else { return }
+        run {
+            try await client.deleteSkill(project: project.id, path: skill.path, version: document.version)
+            self.setDocument(nil, path: nil)
+            self.updateProject(try await client.project(id: project.id))
         }
     }
 

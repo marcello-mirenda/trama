@@ -11,7 +11,9 @@ Open **Skills** in the project sidebar. Trama groups the project's `SKILL.md` fi
 | Codex | `.agents/skills/<name>/SKILL.md` |
 | Claude Code | `.claude/skills/<name>/SKILL.md` |
 
-Select a skill to view and edit its Markdown. Use **Save File** or ⌘S to write it to the working tree. The list includes tracked files and untracked files that Git does not ignore. If the file changed on disk while you were editing, Trama preserves your text when the save conflicts.
+Choose **New Skill**, select a provider, and enter a name to create a starter file at the project root. Select a skill and confirm **Delete Skill** to remove only its `SKILL.md`. Supporting files stay in place.
+
+Select a skill to view and edit its Markdown. Use **Save File** or ⌘S to write it to the working tree. The list includes tracked files and untracked files that Git does not ignore. If Git ignores the new file, it opens in the editor but stays out of the list until you track it or change the ignore rules and refresh. If the file changed on disk while you were editing, Trama preserves your text when the save conflicts.
 
 ![Trama Skills sidebar listing Codex and Claude Code skills, with Review Go Changes open in the Markdown editor](screenshots/skills.png)
 

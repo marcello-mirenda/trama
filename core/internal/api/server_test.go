@@ -68,6 +68,25 @@ func TestProjectEditor(t *testing.T) {
 	}
 
 	projectURL := "/v1/projects/" + project.ID
+	t.Run("skills", func(t *testing.T) {
+		for _, provider := range []string{".agents", ".claude"} {
+			skill := provider + "/skills/my-skill/SKILL.md"
+			endpoint := projectURL + "/skills?path=" + url.QueryEscape(skill)
+			response := request("POST", endpoint, "test-token", nil)
+			assertStatus(t, response, http.StatusOK)
+			doc := responseAs[repository.Document](t, response)
+			if !strings.Contains(doc.Content, `name: "my-skill"`) || doc.Version == "" {
+				t.Fatal(doc)
+			}
+			assertStatus(t, request("POST", endpoint, "test-token", nil), http.StatusConflict)
+			assertStatus(t, request("DELETE", endpoint, "test-token", map[string]string{"version": "old"}), http.StatusConflict)
+			assertStatus(t, request("DELETE", endpoint, "test-token", map[string]string{"version": doc.Version}), http.StatusOK)
+			if _, err := os.Stat(filepath.Join(root, skill)); !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+		}
+		assertStatus(t, request("POST", projectURL+"/skills?path=other/skills/test/SKILL.md", "test-token", nil), http.StatusBadRequest)
+	})
 	fileURL := projectURL + "/files?path=" + url.QueryEscape(name)
 	response = request("GET", fileURL, "test-token", nil)
 	assertStatus(t, response, http.StatusOK)

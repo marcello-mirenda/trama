@@ -42,6 +42,8 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("GET /v1/projects/{id}/changes/diff", s.localDiff)
 	mux.HandleFunc("GET /v1/projects/{id}/files", s.readFile)
 	mux.HandleFunc("PUT /v1/projects/{id}/files", s.saveFile)
+	mux.HandleFunc("POST /v1/projects/{id}/skills", s.changeSkill)
+	mux.HandleFunc("DELETE /v1/projects/{id}/skills", s.changeSkill)
 	mux.HandleFunc("GET /v1/projects/{id}/tasks/{task}", s.task)
 	mux.HandleFunc("POST /v1/projects/{id}/brainstorm", s.brainstormGoal)
 	mux.HandleFunc("GET /v1/projects/{id}/commits/{commit}/diff", s.commitDiff)
@@ -154,6 +156,31 @@ func (s server) readFile(w http.ResponseWriter, r *http.Request) {
 	}
 	document, err := project.ReadFile(r.URL.Query().Get("path"))
 	respond(w, document, err)
+}
+
+func (s server) changeSkill(w http.ResponseWriter, r *http.Request) {
+	project, err := s.repositories.Project(r.PathValue("id"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	name := r.URL.Query().Get("path")
+	if r.Method == http.MethodPost {
+		doc, err := project.CreateSkill(name)
+		if errors.Is(err, fs.ErrExist) {
+			problem(w, http.StatusConflict, "A skill with this name already exists.")
+			return
+		}
+		respond(w, doc, err)
+		return
+	}
+	var request struct {
+		Version string `json:"version"`
+	}
+	if !decode(w, r, 1024, &request) {
+		return
+	}
+	respond(w, struct{}{}, project.DeleteSkill(name, request.Version))
 }
 
 func (s server) saveFile(w http.ResponseWriter, r *http.Request) {
