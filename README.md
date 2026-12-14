@@ -1,4 +1,4 @@
-# Trama
+# <img src="docs/trama-icon.png" width="36" height="36" alt=""> Trama
 
 Trama is a native macOS app for assigning coding tasks to Codex or Claude Code and reviewing their changes in Git. Each task keeps its objective, brainstorm answers, agent activity, review feedback, and test results together.
 

@@ -10,6 +10,8 @@
     </array>
     <key>CFBundleExecutable</key>
     <string>Trama</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
     <key>CFBundleIdentifier</key>
     <string>local.trama.editor</string>
     <key>CFBundleName</key>
