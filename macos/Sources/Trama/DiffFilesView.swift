@@ -1,5 +1,10 @@
 import SwiftUI
 
+struct DiffReviewActions {
+    let drafts: [ReviewComment]
+    let comment: (String, DiffLocation) -> Void
+}
+
 struct DiffFilesView: View {
     enum Layout {
         case columns, inline
@@ -7,6 +12,7 @@ struct DiffFilesView: View {
 
     let files: [ChangedFile]
     var layout: Layout = .columns
+    var review: DiffReviewActions?
     @State private var selectedPath: String?
 
     var body: some View {
@@ -76,13 +82,22 @@ struct DiffFilesView: View {
     @ViewBuilder private var patch: some View {
         if let file = files.first(where: { $0.path == selectedPath }) ?? files.first {
             GeometryReader { viewport in
-                ScrollView([.horizontal, .vertical]) {
-                    DiffPatchText(patch: file.patch)
-                        .font(TramaTheme.font)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: true, vertical: true)
-                        .padding(12)
-                        .frame(minWidth: viewport.size.width, minHeight: viewport.size.height, alignment: .topLeading)
+                if let review {
+                    ReviewPatchView(
+                        patch: file.patch,
+                        drafts: Set(review.drafts.filter { $0.path == file.path }.map(\.location)),
+                        minimumWidth: viewport.size.width,
+                        comment: { review.comment(file.path, $0) }
+                    )
+                } else {
+                    ScrollView([.horizontal, .vertical]) {
+                        DiffPatchText(patch: file.patch)
+                            .font(TramaTheme.font)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: true, vertical: true)
+                            .padding(12)
+                            .frame(minWidth: viewport.size.width, minHeight: viewport.size.height, alignment: .topLeading)
+                    }
                 }
             }
             .accessibilityLabel("Diff for \(file.path)")

@@ -30,6 +30,7 @@ final class Workspace: ObservableObject {
     @Published var text = ""
     @Published var errorMessage: String?
     @Published var pendingAction: Action?
+    @Published private var reviewCommentsByGoal: [String: [ReviewComment]] = [:]
 
     private var daemon: Daemon?
     var repositoryClient: LocalClient? { daemon?.client }
@@ -38,6 +39,13 @@ final class Workspace: ObservableObject {
     private var projectsWithProposals: Set<String> = []
 
     var hasPendingProposal: Bool { !projectsWithProposals.isEmpty }
+
+    var reviewComments: [ReviewComment] {
+        guard let id = goal?.id else { return [] }
+        return reviewCommentsByGoal[id] ?? []
+    }
+
+    var reviewDrafts: [ReviewComment] { reviewComments.filter { $0.status == .draft } }
 
     var hasChanges: Bool {
         guard let document else { return false }
@@ -67,6 +75,7 @@ final class Workspace: ObservableObject {
                 if self.daemon?.isRunning != true {
                     self.daemon = try await Daemon.start()
                     self.projectsWithProposals.removeAll()
+                    self.reviewCommentsByGoal.removeAll()
                     self.setGoal(nil)
                 }
                 guard let client = self.daemon?.client else { throw LocalError.unavailable }
@@ -234,6 +243,7 @@ final class Workspace: ObservableObject {
         runGoal {
             let accepted = try await client.accept(goal: goal.id, revision: proposal.revision, confirmFailedTests: confirmFailedTests)
             self.projectsWithProposals.remove(accepted.projectId)
+            self.reviewCommentsByGoal.removeValue(forKey: goal.id)
             self.setGoal(accepted)
             do {
                 self.updateProject(try await client.project(id: accepted.projectId))
@@ -243,10 +253,43 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func reviseProposal(_ feedback: String) {
+    func saveReviewDraft(_ draft: ReviewComment) {
+        guard !busy, let goal, goal.state == .review, draft.status == .draft,
+              draft.revision == proposal?.revision else { return }
+        var comments = reviewComments
+        if let index = comments.firstIndex(where: { $0.id == draft.id && $0.status == .draft }) {
+            comments[index] = draft
+        } else {
+            comments.append(draft)
+        }
+        reviewCommentsByGoal[goal.id] = comments
+    }
+
+    func removeReviewDraft(_ draft: ReviewComment) {
+        guard !busy, let goal, goal.state == .review else { return }
+        reviewCommentsByGoal[goal.id]?.removeAll { $0.id == draft.id && $0.status == .draft }
+    }
+
+    func toggleReviewResolution(_ comment: ReviewComment) {
+        guard !busy, let goal, goal.state == .review,
+              let index = reviewComments.firstIndex(where: { $0.id == comment.id && $0.status != .draft }) else { return }
+        reviewCommentsByGoal[goal.id]?[index].status = comment.status == .resolved ? .sent : .resolved
+    }
+
+    func reviseProposal(_ generalFeedback: String) {
         guard let goal, let proposal, let client = daemon?.client else { return }
+        let drafts = reviewDrafts
+        guard drafts.allSatisfy({ $0.revision == proposal.revision }) else { return }
+        let feedback = ReviewComment.feedback(general: generalFeedback, drafts: drafts)
+        guard !feedback.isEmpty, feedback.utf8.count <= ReviewComment.maxFeedbackBytes else { return }
         runGoal {
             let revised = try await client.revise(goal: goal.id, revision: proposal.revision, feedback: feedback)
+            self.reviewCommentsByGoal[goal.id] = self.reviewComments.map { comment in
+                guard comment.status == .draft else { return comment }
+                var sent = comment
+                sent.status = .sent
+                return sent
+            }
             self.setGoal(revised)
         }
     }
@@ -278,6 +321,7 @@ final class Workspace: ObservableObject {
         runGoal {
             let discarded = try await client.discard(goal: goal.id)
             self.projectsWithProposals.remove(discarded.projectId)
+            self.reviewCommentsByGoal.removeValue(forKey: goal.id)
             self.setGoal(discarded)
         }
     }

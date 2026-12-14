@@ -17,10 +17,12 @@ struct GoalView: View {
     @State private var brainstormError: String?
     @State private var tab: Tab = .summary
     @State private var showsLocalChanges = false
+    @State private var editingComment: ReviewComment?
 
     private enum Tab: String, CaseIterable {
         case summary = "Summary"
         case diff = "Diff"
+        case comments = "Comments"
         case preview = "Preview"
         case tests = "Tests"
         case activity = "Activity"
@@ -89,6 +91,9 @@ struct GoalView: View {
             command = workspace.goal?.verification?.command ?? workspace.tasks.compactMap(\.verification).first?.command ?? ""
         }
         .sheet(isPresented: $showsLocalChanges) { LocalChangesView(workspace: workspace) }
+        .sheet(item: $editingComment) { draft in
+            ReviewCommentEditor(draft: draft, save: workspace.saveReviewDraft)
+        }
         .alert("Discard the proposal?", isPresented: $confirmDiscard) {
             Button("Cancel", role: .cancel) {}
             Button("Discard proposal", role: .destructive) { workspace.discardProposal() }
@@ -320,13 +325,28 @@ struct GoalView: View {
                         if proposal.files.isEmpty {
                             ContentUnavailableView("No changes to merge", systemImage: "doc")
                         } else {
-                            DiffFilesView(files: proposal.files)
+                            DiffFilesView(files: proposal.files, review: DiffReviewActions(
+                                drafts: workspace.reviewDrafts.filter { $0.revision == proposal.revision },
+                                comment: { path, location in
+                                    editComment(path: path, location: location, revision: proposal.revision)
+                                }
+                            ))
+                            .disabled(workspace.busy)
                         }
                     } else if workspace.busy {
                         ProgressView("Loading diff…")
                     } else {
                         ContentUnavailableView("Diff not loaded", systemImage: "doc.text.magnifyingglass")
                     }
+                case .comments:
+                    ReviewCommentsView(
+                        comments: workspace.reviewComments,
+                        revision: workspace.proposal?.revision,
+                        edit: { editingComment = $0 },
+                        remove: workspace.removeReviewDraft,
+                        toggleResolution: workspace.toggleReviewResolution
+                    )
+                    .disabled(workspace.busy)
                 case .tests:
                     tests(goal)
                 case .preview:
@@ -337,15 +357,7 @@ struct GoalView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            HStack {
-                TextField("What should the agent change?", text: $feedback, axis: .vertical)
-                    .lineLimit(1...4)
-                    .textFieldStyle(.roundedBorder)
-                    .disabled(workspace.busy)
-                Button("Request changes") { workspace.reviseProposal(feedback) }
-                    .disabled(workspace.busy || workspace.proposal == nil ||
-                              feedback.utf8.count > 4096 || feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
+            reviewFeedback
 
             HStack {
                 Button("Refresh diff", systemImage: "arrow.clockwise") { workspace.refreshProposal() }
@@ -366,6 +378,45 @@ struct GoalView: View {
                     .disabled(workspace.busy || workspace.proposal?.files.isEmpty != false)
             }
         }
+    }
+
+    private var reviewFeedback: some View {
+        let drafts = workspace.reviewDrafts
+        let message = ReviewComment.feedback(general: feedback, drafts: drafts)
+        let exceedsLimit = message.utf8.count > ReviewComment.maxFeedbackBytes
+        let outdated = workspace.proposal.map { proposal in
+            drafts.contains { $0.revision != proposal.revision }
+        } ?? false
+
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                TextField("What should the agent change?", text: $feedback, axis: .vertical)
+                    .lineLimit(1...4)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(workspace.busy)
+                if !drafts.isEmpty {
+                    Button(drafts.count == 1 ? "1 draft comment" : "\(drafts.count) draft comments") {
+                        tab = .comments
+                    }
+                    .buttonStyle(.borderless)
+                }
+                Button("Request changes") { workspace.reviseProposal(feedback) }
+                    .disabled(workspace.busy || workspace.proposal == nil || outdated || exceedsLimit || message.isEmpty)
+            }
+            if outdated {
+                Text("Remove drafts on the older diff before sending feedback.")
+                    .foregroundStyle(TramaTheme.warning)
+            } else if exceedsLimit {
+                Text("Feedback and draft comments together must fit in 4,096 bytes.")
+                    .foregroundStyle(TramaTheme.warning)
+            }
+        }
+    }
+
+    private func editComment(path: String, location: DiffLocation, revision: String) {
+        editingComment = workspace.reviewDrafts.first {
+            $0.revision == revision && $0.path == path && $0.location == location
+        } ?? ReviewComment(revision: revision, path: path, location: location)
     }
 
     @ViewBuilder
