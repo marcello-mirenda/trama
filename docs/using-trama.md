@@ -1,0 +1,34 @@
+# Using Trama
+
+## Open a project
+
+Choose **Open Project** (⌘O) and select a folder inside a local Git repository. The overview shows the project analysis and recent tasks. On the first open, Trama writes an `Analysis.md` with the README overview, repository structure, likely entry points, toolchains, build and CI files, and detected tests. Subsequent visits load that report. Use **Regenerate** to update it from the current working tree or **Show Markdown** to reveal the file in Finder.
+
+## Start and review a task
+
+1. Check out a branch with at least one commit and a clean working tree. Open **New task**, choose **Codex**, enter the change you want, and click **Start task**. Choose **Demo** to try the review workflow with a local demo task. [Codex setup](development.md#codex-setup)
+2. Follow messages, file changes, checks, and errors in **Activity**. Expand a command group to inspect the individual entries. Use **Stop** to interrupt the task and review the changes made so far.
+3. Inspect **Diff** and use **Tests** to run a command in the temporary checkout. Trama saves the result and its log for the version of the diff you tested.
+4. Choose **Accept to branch** to commit the reviewed changes onto a local `trama/<id>` branch using your Git name and email. Choose **Discard proposal** to remove the temporary checkout.
+
+The **Tasks** page keeps a history of each objective, its summary, affected files, activity, and the latest test result when available. Choose **Review Go Changes** in **New task** to add two review passes to a Go task. [Skills and subagents](skills.md)
+
+## Edit and manage repository files
+
+Open **Repository → Project Files** to edit UTF-8 files up to 2 MiB. Save with ⌘S. If the file changed on disk while you were editing, Trama preserves your text when the save conflicts.
+
+Open **Local Changes** from **Repository**, the worktree status in **Overview**, or the new-task form. Inspect staged, unstaged, and untracked files, stage individual files or all changes, and commit the staged changes. **Stash changes** saves the current changes, including untracked files. In **Stashes**, use **Apply** from a clean working tree to restore the files and their staged state while keeping the stash.
+
+## Merge a proposal
+
+**Repository** shows commits on the current branch and branches created from tasks, including ones already merged. Select a commit or branch to inspect its diff. You can copy a commit hash and restore a proposal branch deleted outside the app.
+
+To merge a proposal, check out its target branch with a clean working tree and select the proposal in **Branches**. If the target has advanced since the task started, Trama checks the three-way merge first. If it finds a conflict, the proposed changes stay on the proposal branch. [Git merge-tree](https://git-scm.com/docs/git-merge-tree)
+
+## Open a pull request
+
+Use **Create PR** in **Repository → Branches** for an unmerged proposal. Trama prepares an editable draft from the task objective, recent activity, summary, changed files, and the matching test result when available. Review the draft for private information before publishing it.
+
+**Push branch and create PR** pushes the reviewed commit to `origin` and opens a pull request against the original target branch. This requires a GitHub.com HTTPS or SSH origin, push access, and GitHub CLI signed in with `gh auth login`. If PR creation fails after the push, the remote branch remains available.
+
+[Back to Trama](../README.md)
