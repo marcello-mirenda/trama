@@ -8,7 +8,7 @@
 | `core/internal/api` | JSON API and per-launch authentication |
 | `core/internal/repository` | Project files, worktrees, diffs, and Git integration |
 | `core/internal/analysis` | Generating and loading the project analysis Markdown |
-| `core/internal/goal` | Task lifecycle, Codex and Demo adapters, history, and verification |
+| `core/internal/goal` | Task lifecycle, Codex, Claude Code and Demo adapters, history, and verification |
 | `macos/Sources/Trama` | SwiftUI app, file editor, daemon management, and HTTP client |
 
 ## Daemon and API
@@ -33,13 +33,13 @@ Project snapshots list tracked regular files and untracked regular files that Gi
 
 ## Task lifecycle
 
-The Go service allows one open task per repository and starts it in a detached worktree at the target branch's current commit. The daemon collects normalized activity events while Codex runs and archives them with the task. The proposal diff comes from the worktree relative to its base. A task enters review with an outcome of `completed`, `interrupted`, or `failed`, with any partial changes available in the diff. During normal shutdown, the service removes open worktrees and records their tasks as interrupted. [Git worktree](https://git-scm.com/docs/git-worktree)
+The Go service allows one open task per repository and starts it in a detached worktree at the target branch's current commit. The daemon collects normalized activity events while the agent runs and archives them with the task. The proposal diff comes from the worktree relative to its base. A task enters review with an outcome of `completed`, `interrupted`, or `failed`, with any partial changes available in the diff. During normal shutdown, the service removes open worktrees and records their tasks as interrupted. [Git worktree](https://git-scm.com/docs/git-worktree)
 
 Accepting a proposal reconstructs the reviewed tree and atomically creates a local branch and a Git ref to the exact commit. Merging is a separate operation. Tests compare the proposal branch with the reviewed tree, check that acceptance preserves `HEAD` and the checked-out files, and cover sequential proposals and merge conflicts. Verification results are tied to the tree that was tested. Any change to the diff invalidates that result. [Git update-ref](https://git-scm.com/docs/git-update-ref)
 
 ## Adapter behavior and future work
 
-Sandbox rules, launch from Finder, and child process termination are part of the adapter contract. Trama currently runs tasks with Codex or Demo and can edit Claude Code skill files. Claude Code task execution and signed distribution are planned. [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode) · [Claude Code headless mode](https://code.claude.com/docs/en/headless) · [Claude Code permissions](https://code.claude.com/docs/en/permissions)
+Sandbox rules, launch from Finder, and child process termination are part of the adapter contract. Codex and Claude Code stream JSON activity records into the same task history. Trama computes the reviewed changes from Git for both runners. Signed distribution is planned. [Codex CLI](https://learn.chatgpt.com/docs/non-interactive-mode) · [Claude Code headless mode](https://code.claude.com/docs/en/headless) · [Claude Code permissions](https://code.claude.com/docs/en/permissions)
 
 A future SQLite and SSE implementation could persist activity before publishing it and use a monotonic cursor for resuming the stream.
 

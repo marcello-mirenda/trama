@@ -1,0 +1,153 @@
+package goal
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+var ErrClaudeUnavailable = errors.New("Claude Code CLI unavailable")
+
+const claudeSkillDirectory = ".claude/skills"
+
+var claudeSkillName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+
+type claudeRunner struct {
+	executable   string
+	gitDirectory string
+	skillPath    string
+}
+
+func resolveClaude() (claudeRunner, error) {
+	if override := os.Getenv("TRAMA_CLAUDE_PATH"); override != "" {
+		if filepath.IsAbs(override) {
+			if executable, err := exec.LookPath(override); err == nil {
+				return claudeRunner{executable: executable}, nil
+			}
+		}
+		return claudeRunner{}, ErrClaudeUnavailable
+	}
+	if executable, err := exec.LookPath("claude"); err == nil {
+		return claudeRunner{executable: executable}, nil
+	}
+	candidates := []string{"/opt/homebrew/bin/claude", "/usr/local/bin/claude"}
+	if home, err := os.UserHomeDir(); err == nil {
+		candidates = append(candidates, filepath.Join(home, ".local/bin/claude"))
+	}
+	for _, candidate := range candidates {
+		if executable, err := exec.LookPath(candidate); err == nil {
+			return claudeRunner{executable: executable}, nil
+		}
+	}
+	return claudeRunner{}, ErrClaudeUnavailable
+}
+
+func claudeSkills(files []string) []Skill {
+	var skills []Skill
+	for _, file := range files {
+		entry, found := strings.CutPrefix(file, claudeSkillDirectory+"/")
+		if !found {
+			continue
+		}
+		name, found := strings.CutSuffix(entry, "/SKILL.md")
+		if found && claudeSkillName.MatchString(name) {
+			skills = append(skills, Skill{ID: name, Name: name})
+		}
+	}
+	return skills
+}
+
+func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, emit func(ActivityUpdate)) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, taskRuntime)
+	defer cancel()
+	scratch, err := os.MkdirTemp(filepath.Dir(directory), "claude-temp-")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(scratch)
+	settings, err := runner.settings(directory, scratch)
+	if err != nil {
+		return "", err
+	}
+	cmd := localCommand(ctx, runner.executable,
+		"-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+		"--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
+		"--settings", settings,
+		"--tools", "Read,Glob,Grep,Edit,Write,Bash,Agent,TaskOutput,TaskStop",
+		"--allowedTools", "Edit(./**),Write(./**),Agent", "--disallowedTools", "mcp__*")
+	cmd.Dir = directory
+	cmd.Env = append(cmd.Environ(), "TMPDIR="+scratch, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
+	instructions := taskInstructions + " Follow relevant project guidance in CLAUDE.md or AGENTS.md if present."
+	if runner.skillPath != "" {
+		instructions += "\nRead and follow " + runner.skillPath + " in this worktree to complete the objective."
+	}
+	cmd.Stdin = strings.NewReader(instructions + "\n\nObjective:\n" + prompt)
+	stderr := &testOutput{}
+	cmd.Stderr = stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", err
+	}
+	if err := cmd.Start(); err != nil {
+		_ = stdout.Close()
+		return "", runnerFailure("Claude Code could not start. Check the CLI executable and try again.")
+	}
+	stream, readErr := readClaude(stdout, directory, emit)
+	if readErr != nil {
+		cancel()
+	}
+	waitErr := cmd.Wait()
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "", runnerFailure("Claude Code reached the run time limit.")
+	}
+	if readErr != nil || waitErr != nil || !stream.completed {
+		return "", claudeError(stream.diagnostic + "\n" + stderr.buffer.String())
+	}
+	if stream.finalMessage == "" {
+		return "Claude Code finished. Review the diff and test results.", nil
+	}
+	return stream.finalMessage, nil
+}
+
+func (runner claudeRunner) settings(directory, scratch string) (string, error) {
+	// This worktree shares Git metadata with the original checkout. Only Trama writes it.
+	settings, err := json.Marshal(map[string]any{
+		"disableAllHooks": true,
+		"sandbox": map[string]any{
+			"enabled":                  true,
+			"failIfUnavailable":        true,
+			"allowUnsandboxedCommands": false,
+			"autoAllowBashIfSandboxed": true,
+			"filesystem": map[string][]string{
+				"allowWrite": {scratch},
+				"denyWrite":  {runner.gitDirectory, filepath.Join(directory, ".git")},
+			},
+			"network": map[string]bool{"strictAllowlist": true, "allowLocalBinding": false, "allowAllUnixSockets": false},
+		},
+		"permissions": map[string][]string{"deny": {"Edit(./.git)", "Write(./.git)"}},
+	})
+	return string(settings), err
+}
+
+func claudeError(diagnostic string) error {
+	message := strings.ToLower(diagnostic)
+	switch {
+	case strings.Contains(message, "not logged in"), strings.Contains(message, "invalid api key"), strings.Contains(message, "unauthorized"), strings.Contains(message, "authentication_failed"), strings.Contains(message, "401"):
+		return runnerFailure("Sign in by running `claude auth login`, then try again.")
+	case strings.Contains(message, "rate limit"), strings.Contains(message, "rate_limit"), strings.Contains(message, "usage limit"), strings.Contains(message, "429"):
+		return runnerFailure("Claude Code reached a usage limit. Try again when usage is available.")
+	case strings.Contains(message, "unknown option"), strings.Contains(message, "unrecognized option"):
+		return runnerFailure("This version of Claude Code does not support Trama's options. Update the CLI and try again.")
+	case strings.Contains(message, "sandbox"):
+		return runnerFailure("Claude Code could not run with the required sandbox. Check the CLI installation and try again.")
+	case strings.Contains(message, "connect"), strings.Contains(message, "network"):
+		return runnerFailure("Claude Code could not connect. Check your network connection and try again.")
+	default:
+		return runnerFailure("Claude Code encountered an error. Review the diff for changes made so far.")
+	}
+}

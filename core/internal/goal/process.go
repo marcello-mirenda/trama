@@ -1,13 +1,23 @@
 package goal
 
 import (
+	"bufio"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"syscall"
 	"time"
 )
+
+const taskRuntime = 15 * time.Minute
+
+const taskInstructions = "Work in this worktree. Leave the changes uncommitted for review and do not push. Write progress updates and the final summary in English. Summarize what changed, why the implementation works, and the tests you actually ran."
+
+type runnerFailure string
+
+func (failure runnerFailure) Error() string { return string(failure) }
 
 func localCommand(ctx context.Context, executable string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, executable, args...)
@@ -21,4 +31,27 @@ func localCommand(ctx context.Context, executable string, args ...string) *exec.
 	}
 	cmd.WaitDelay = 2 * time.Second
 	return cmd
+}
+
+// Drain oversized records without keeping their contents or losing later events.
+func readJSONLines(input io.Reader, limit int, consume func([]byte)) error {
+	reader := bufio.NewReaderSize(input, limit)
+	skipping := false
+	for {
+		line, err := reader.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			skipping = true
+			continue
+		}
+		if !skipping && len(line) > 0 {
+			consume(line)
+		}
+		skipping = false
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
 }

@@ -6,12 +6,12 @@ Choose **Open Project** (⌘O) and select a folder inside a local Git repository
 
 ## Start and review a task
 
-1. Check out a branch with at least one commit and a clean working tree. Open **New task**, choose **Codex**, enter the change you want, and click **Start task**. Choose **Demo** to try the review workflow with a local demo task. [Codex setup](development.md#codex-setup)
+1. Check out a branch with at least one commit and a clean working tree. Open **New task**, choose **Codex** or **Claude Code**, enter the change you want, and click **Start task**. Choose **Demo** to try the review workflow with a local demo task. [Codex setup](development.md#codex-setup) · [Claude Code setup](development.md#claude-code-setup)
 2. Follow messages, file changes, checks, and errors in **Activity**. Expand a command group to inspect the individual entries. Use **Stop** to interrupt the task and review the changes made so far.
 3. Inspect **Diff** and use **Tests** to run a command in the temporary checkout. Trama saves the result and its log for the version of the diff you tested.
 4. Choose **Accept to branch** to commit the reviewed changes onto a local `trama/<id>` branch using your Git name and email. Choose **Discard proposal** to remove the temporary checkout.
 
-The **Tasks** page keeps a history of each objective, its summary, affected files, activity, and the latest test result when available. Choose **Review Go Changes** in **New task** to add two review passes to a Go task. [Skills and subagents](skills.md)
+The **Tasks** page keeps a history of each objective, its summary, affected files, activity, and the latest test result when available. Choose **Review Go Changes** with **Codex** to add two review passes to a Go task, or select a committed project skill with **Claude Code**. [Skills and subagents](skills.md)
 
 ## Edit and manage repository files
 

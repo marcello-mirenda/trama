@@ -37,6 +37,26 @@ func (p *Project) HasCommittedFile(ctx context.Context, revision, name string) b
 	return err == nil && (mode == "100644\x00" || mode == "100755\x00")
 }
 
+func (p *Project) CommittedFiles(ctx context.Context, directory string) []string {
+	if validatePath(directory) != nil {
+		return nil
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	entries, err := gitOutput(ctx, p.root, 1<<20, "--literal-pathspecs", "ls-tree", "-r", "-z", "--format=%(objectmode) %(path)", "HEAD", "--", directory)
+	if err != nil {
+		return nil
+	}
+	var files []string
+	for entry := range strings.SplitSeq(entries, "\x00") {
+		mode, name, _ := strings.Cut(entry, " ")
+		if (mode == "100644" || mode == "100755") && validatePath(name) == nil {
+			files = append(files, name)
+		}
+	}
+	return files
+}
+
 func (p *Project) ReadFile(name string) (Document, error) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()

@@ -1,7 +1,6 @@
 package goal
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,7 +11,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 )
 
@@ -49,7 +47,7 @@ func resolveCodex() (CodexRunner, error) {
 }
 
 func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emit func(ActivityUpdate)) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, taskRuntime)
 	defer cancel()
 	scratch, err := os.MkdirTemp(filepath.Dir(directory), "codex-temp-")
 	if err != nil {
@@ -65,11 +63,11 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		"exec", "--sandbox", "workspace-write", "--ignore-user-config", "--ephemeral", "--color", "never", "--json", "--cd", directory, "-")
 	cmd.Dir = directory
 	cmd.Env = append(cmd.Environ(), "TMPDIR="+scratch)
-	instructions := "Work in this worktree. Leave the changes uncommitted for review and do not push. Write progress updates and the final summary in English. Summarize what changed, why the implementation works, and the tests you actually ran."
+	instructions := taskInstructions
 	if runner.reviewGoChanges {
 		skillPath, err := filepath.EvalSymlinks(filepath.Join(directory, reviewGoSkillPath))
 		if err != nil {
-			return "", codexFailure("The Review Go Changes skill is missing from this task's worktree.")
+			return "", runnerFailure("The Review Go Changes skill is missing from this task's worktree.")
 		}
 		instructions += "\nUse [$" + reviewGoSkillID + "](" + skillPath + ") to complete the objective. Read " + reviewGoSkillPath + " in this worktree if needed."
 	}
@@ -90,7 +88,7 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 	}
 	waitErr := cmd.Wait()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return "", codexFailure("Codex reached the run time limit.")
+		return "", runnerFailure("Codex reached the run time limit.")
 	}
 	if readErr != nil || waitErr != nil || stream.failed || !stream.completed {
 		return "", codexError(stream.diagnostic + "\n" + stderr.buffer.String())
@@ -101,23 +99,19 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 	return stream.finalMessage, nil
 }
 
-type codexFailure string
-
-func (failure codexFailure) Error() string { return string(failure) }
-
 func codexError(diagnostic string) error {
 	text := strings.ToLower(diagnostic)
 	switch {
 	case strings.Contains(text, "unauthorized"), strings.Contains(text, "not logged in"), strings.Contains(text, "token refresh"), strings.Contains(text, "401"):
-		return codexFailure("Sign in to Codex by running `codex login`, then try again.")
+		return runnerFailure("Sign in to Codex by running `codex login`, then try again.")
 	case strings.Contains(text, "usage limit"), strings.Contains(text, "rate limit"), strings.Contains(text, "quota"), strings.Contains(text, "429"):
-		return codexFailure("Codex reached a usage limit. Try again when usage is available.")
+		return runnerFailure("Codex reached a usage limit. Try again when usage is available.")
 	case strings.Contains(text, "unexpected argument"), strings.Contains(text, "unrecognized subcommand"), strings.Contains(text, "invalid value"):
-		return codexFailure("This version of the Codex CLI does not support Trama's options. Update the CLI and try again.")
+		return runnerFailure("This version of the Codex CLI does not support Trama's options. Update the CLI and try again.")
 	case strings.Contains(text, "connection"), strings.Contains(text, "disconnected"), strings.Contains(text, "network"):
-		return codexFailure("Codex could not connect. Check your network connection and try again.")
+		return runnerFailure("Codex could not connect. Check your network connection and try again.")
 	default:
-		return codexFailure("Codex encountered an error. Review the diff for changes made so far.")
+		return runnerFailure("Codex encountered an error. Review the diff for changes made so far.")
 	}
 }
 
@@ -153,31 +147,16 @@ type codexEvent struct {
 }
 
 func readCodex(input io.Reader, directory string, emit func(ActivityUpdate)) (codexStream, error) {
-	reader := bufio.NewReaderSize(input, 256*1024)
 	canonical, _ := filepath.EvalSymlinks(directory)
 	roots := []string{directory, canonical}
 	var stream codexStream
-	skipping := false
-	for {
-		line, err := reader.ReadSlice('\n')
-		if errors.Is(err, bufio.ErrBufferFull) {
-			skipping = true
-			continue
+	err := readJSONLines(input, 256*1024, func(line []byte) {
+		var event codexEvent
+		if json.Unmarshal(line, &event) == nil {
+			stream.consume(event, roots, emit)
 		}
-		if !skipping && len(line) > 0 {
-			var event codexEvent
-			if json.Unmarshal(line, &event) == nil {
-				stream.consume(event, roots, emit)
-			}
-		}
-		skipping = false
-		if errors.Is(err, io.EOF) {
-			return stream, nil
-		}
-		if err != nil {
-			return stream, err
-		}
-	}
+	})
+	return stream, err
 }
 
 func (stream *codexStream) consume(event codexEvent, roots []string, emit func(ActivityUpdate)) {

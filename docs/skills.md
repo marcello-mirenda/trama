@@ -11,7 +11,7 @@ Open **Skills** in the project sidebar. Trama groups the project's `SKILL.md` fi
 | Codex | `.agents/skills/<name>/SKILL.md` |
 | Claude Code | `.claude/skills/<name>/SKILL.md` |
 
-Select a skill to view and edit its Markdown. Use **Save File** or ⌘S to write it to the working tree. The list includes tracked files and untracked files that Git does not ignore. If the file changed on disk while you were editing, Trama preserves your text when the save conflicts. The editor supports both formats. Trama uses Codex to run skill-based tasks.
+Select a skill to view and edit its Markdown. Use **Save File** or ⌘S to write it to the working tree. The list includes tracked files and untracked files that Git does not ignore. If the file changed on disk while you were editing, Trama preserves your text when the save conflicts.
 
 ![Trama Skills sidebar listing Codex and Claude Code skills, with Review Go Changes open in the Markdown editor](screenshots/skills.png)
 
@@ -23,7 +23,7 @@ Select a skill to view and edit its Markdown. Use **Save File** or ⌘S to write
 
 ![New task form with Codex, Review Go Changes, and an example objective about reloading configuration](screenshots/new-task-skill.png)
 
-**Review Go Changes** is the current picker entry. For another skill that Codex can discover from the task worktree, mention `$skill-name` in the objective. With **None**, Codex can still choose an available skill based on its description. [Codex skill invocation](https://learn.chatgpt.com/docs/build-skills#how-chatgpt-and-codex-use-skills)
+**Review Go Changes** is the Codex picker entry. For another skill that Codex can discover from the task worktree, mention `$skill-name` in the objective. With **None**, Codex can still choose an available skill based on its description. [Codex skill invocation](https://learn.chatgpt.com/docs/build-skills#how-chatgpt-and-codex-use-skills)
 
 ## What the subagents do
 
@@ -39,5 +39,9 @@ The reviewers inspect the task's worktree and return findings. Their review-only
 ![Task activity with the correctness reviewer marked Succeeded and the test coverage reviewer still In progress](screenshots/multiagent-activity.png)
 
 When writing a skill that delegates, give each subagent a focused question, the files or diff to inspect, and the evidence to return. State which agent may edit files and when the coordinator should wait, verify the findings, and run tests. If a limited task needs its own skill, include that skill's path in the assignment so the subagent can read its instructions in the worktree.
+
+## Use a skill with Claude Code
+
+Commit `.claude/skills/<name>/SKILL.md` at the repository root, then choose **Claude Code** and the skill in **New task**. Trama records the selection in task history and asks Claude Code to read and follow the committed Markdown from the task worktree. The restricted session uses the skill as task instructions. Claude Code can delegate work to subagents during the task, and Trama shows their reported states in **Activity**. [Claude Code setup](development.md#claude-code-setup)
 
 [Back to Trama](../README.md)

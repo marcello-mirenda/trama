@@ -6,8 +6,8 @@ Trama is a macOS app for managing tasks on a software project, assigning them to
 
 > Preserve the previous configuration if a reload fails and add a regression test.
 
-1. **Assign the work.** Open your Git project with a clean working tree, create a **New task**, and choose **Codex**. The agent implements the change in a separate checkout.
-2. **Review the result.** Follow **Activity**, inspect the diff, and run tests. For a Go task, the **Review Go Changes** skill asks two subagents to check correctness and test coverage in parallel.
+1. **Assign the work.** Open your Git project with a clean working tree, create a **New task**, and choose **Codex** or **Claude Code**. The agent implements the change in a separate checkout.
+2. **Review the result.** Follow **Activity**, inspect the diff, and run tests. For a Go task in Codex, the **Review Go Changes** skill asks two subagents to check correctness and test coverage in parallel.
 3. **Choose how it lands.** Accept the proposal onto a local branch, then merge it in Trama or open a pull request. You can also discard the proposal.
 
 | Assign a task to Codex | Follow the implementation and review |
@@ -16,7 +16,7 @@ Trama is a macOS app for managing tasks on a software project, assigning them to
 
 ## Try it
 
-On macOS 14 or later, build and open the app after installing the prerequisites. [Build requirements and Codex setup](docs/development.md#build-and-run)
+On macOS 14 or later, build and open the app after installing the prerequisites. [Build requirements and agent setup](docs/development.md#build-and-run)
 
 ```sh
 ./scripts/build-app.sh

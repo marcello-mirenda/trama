@@ -142,7 +142,14 @@ func (s *Service) Agents(ctx context.Context, project *repository.Project) []Age
 	} else if project != nil && project.HasCommittedFile(ctx, "HEAD", reviewGoSkillPath) {
 		codex.Skills = []Skill{{ID: reviewGoSkillID, Name: "Review Go Changes"}}
 	}
-	return []Agent{codex, {ID: "demo", Name: "Demo", Available: true}}
+	_, err = resolveClaude()
+	claude := Agent{ID: "claude", Name: "Claude Code", Available: err == nil}
+	if err != nil {
+		claude.Message = "Claude Code CLI not found. Install Claude Code or set TRAMA_CLAUDE_PATH to its executable."
+	} else if project != nil {
+		claude.Skills = claudeSkills(project.CommittedFiles(ctx, claudeSkillDirectory))
+	}
+	return []Agent{codex, claude, {ID: "demo", Name: "Demo", Available: true}}
 }
 
 func (s *Service) Start(ctx context.Context, project *repository.Project, prompt, agentID, skillID string) (Info, error) {
@@ -153,8 +160,16 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 	if agentID == "" {
 		agentID = "demo"
 	}
-	if skillID != "" && (agentID != "codex" || skillID != reviewGoSkillID) {
-		return Info{}, ErrUnknownSkill
+	var skillPath string
+	if skillID != "" {
+		switch {
+		case agentID == "codex" && skillID == reviewGoSkillID:
+			skillPath = reviewGoSkillPath
+		case agentID == "claude" && claudeSkillName.MatchString(skillID):
+			skillPath = claudeSkillDirectory + "/" + skillID + "/SKILL.md"
+		default:
+			return Info{}, ErrUnknownSkill
+		}
 	}
 	var runner Runner = s.runner
 	switch agentID {
@@ -166,6 +181,14 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 		}
 		codex.reviewGoChanges = skillID == reviewGoSkillID
 		runner = codex
+	case "claude":
+		claude, err := resolveClaude()
+		if err != nil {
+			return Info{}, err
+		}
+		claude.gitDirectory = project.RepositoryKey()
+		claude.skillPath = skillPath
+		runner = claude
 	default:
 		return Info{}, ErrUnknownAgent
 	}
@@ -193,7 +216,7 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 	ctx = context.WithoutCancel(ctx)
 	started := time.Now().UnixMilli()
 	worktree, err := project.CreateWorktree(ctx)
-	if err == nil && skillID != "" && !project.HasCommittedFile(ctx, worktree.BaseCommit(), reviewGoSkillPath) {
+	if err == nil && skillPath != "" && !project.HasCommittedFile(ctx, worktree.BaseCommit(), skillPath) {
 		if removeErr := worktree.Remove(ctx); removeErr != nil {
 			log.Printf("remove worktree after unavailable skill: %v", removeErr)
 		}
@@ -251,7 +274,7 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 		log.Printf("local agent: %v", err)
 		g.info.Outcome = "failed"
 		g.info.Summary = "The agent encountered an error. You can review the changes made so far."
-		var failure codexFailure
+		var failure runnerFailure
 		if errors.As(err, &failure) {
 			g.info.Summary = failure.Error()
 		}

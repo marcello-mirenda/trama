@@ -243,6 +243,8 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusConflict, "The selected skill is unavailable in this branch's committed files.")
 	case errors.Is(err, goal.ErrCodexUnavailable):
 		problem(w, http.StatusServiceUnavailable, "Codex CLI not found. Install Codex or set TRAMA_CODEX_PATH to its executable.")
+	case errors.Is(err, goal.ErrClaudeUnavailable):
+		problem(w, http.StatusServiceUnavailable, "Claude Code CLI not found. Install Claude Code or set TRAMA_CLAUDE_PATH to its executable.")
 	case errors.Is(err, goal.ErrServiceClosed):
 		problem(w, http.StatusServiceUnavailable, "The local service is shutting down.")
 	case errors.Is(err, goal.ErrReviewNeeded):

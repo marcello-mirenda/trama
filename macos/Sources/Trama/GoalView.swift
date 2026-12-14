@@ -64,6 +64,7 @@ struct GoalView: View {
         .onChange(of: availableSkills) {
             if selectedSkill == nil { skillID = nil }
         }
+        .onChange(of: agentID) { skillID = nil }
         .onChange(of: workspace.goal?.id, initial: true) {
             tab = .summary
             if workspace.goal == nil { skillID = nil }
@@ -150,7 +151,8 @@ struct GoalView: View {
     private var agentHelp: String {
         if let message = selectedAgent?.message { return message }
         if agentID == "demo" { return "The demo agent writes the objective to a Markdown file in the temporary worktree." }
-        return "Codex uses your CLI session and works in a temporary Git worktree. You can review its changes before accepting them."
+        let name = selectedAgent?.name ?? "The agent"
+        return "\(name) uses your CLI session and works in a temporary Git worktree. You can review its changes before accepting them."
     }
 
     private func activity(_ goal: GoalInfo) -> some View {

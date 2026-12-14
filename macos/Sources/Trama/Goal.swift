@@ -52,8 +52,14 @@ struct GoalInfo: Decodable, Identifiable {
     let stopRequested: Bool?
 
     var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
-    var agentName: String { agentId == "codex" ? "Codex" : "Demo" }
-    var skillName: String? { skillId == "review-go-changes" ? "Review Go Changes" : skillId }
+    var agentName: String {
+        switch agentId {
+        case "codex": "Codex"
+        case "claude": "Claude Code"
+        default: "Demo"
+        }
+    }
+    var skillName: String? { agentId == "codex" && skillId == "review-go-changes" ? "Review Go Changes" : skillId }
 }
 
 struct AgentOption: Decodable, Identifiable {
