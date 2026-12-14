@@ -21,6 +21,7 @@ struct GoalView: View {
     private enum Tab: String, CaseIterable {
         case summary = "Summary"
         case diff = "Diff"
+        case preview = "Preview"
         case tests = "Tests"
         case activity = "Activity"
     }
@@ -327,38 +328,14 @@ struct GoalView: View {
                     }
                 case .tests:
                     tests(goal)
+                case .preview:
+                    preview(goal)
                 case .activity:
                     GoalActivityView(events: goal.activity ?? [])
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            if let command = goal.previewCommand {
-                HStack {
-                    Button("Build preview") { workspace.buildPreview() }
-                        .disabled(workspace.busy || workspace.proposal == nil)
-                    Text(command).font(TramaTheme.font).textSelection(.enabled)
-                    if let build = goal.build, build.revision == workspace.proposal?.revision {
-                        Text(build.status.label)
-                        if let url = goal.previewURL {
-                            Button("Open preview") {
-                                if url.isFileURL {
-                                    let config = NSWorkspace.OpenConfiguration()
-                                    config.createsNewApplicationInstance = true
-                                    NSWorkspace.shared.openApplication(at: url, configuration: config)
-                                } else {
-                                    NSWorkspace.shared.open(url)
-                                }
-                            }
-                                .disabled(workspace.busy)
-                        }
-                    }
-                }
-                if let build = goal.build, build.status != .passed, let output = build.output {
-                    ScrollView { Text(output).font(TramaTheme.font).textSelection(.enabled) }
-                        .frame(maxHeight: 80)
-                }
-            }
             HStack {
                 TextField("What should the agent change?", text: $feedback, axis: .vertical)
                     .lineLimit(1...4)
@@ -387,6 +364,61 @@ struct GoalView: View {
                     .buttonStyle(TramaButtonStyle.primary)
                     .disabled(workspace.busy || workspace.proposal?.files.isEmpty != false)
             }
+        }
+    }
+
+    @ViewBuilder
+    private func preview(_ goal: GoalInfo) -> some View {
+        if let proposal = workspace.proposal {
+            if let command = proposal.previewCommand {
+                let build = goal.build.flatMap { $0.revision == proposal.revision ? $0 : nil }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Local preview").font(TramaTheme.emphasis)
+                        Text("Try this revision before accepting it. Trama prepares the preview in a temporary copy.")
+                            .foregroundStyle(TramaTheme.muted)
+                        Text(verbatim: command).font(TramaTheme.font).textSelection(.enabled)
+                        HStack(spacing: 12) {
+                            Button(workspace.buildingPreview ? "Preparing preview…" : "Prepare preview") {
+                                workspace.buildPreview()
+                            }
+                            .buttonStyle(TramaButtonStyle.secondary)
+                            .disabled(workspace.busy)
+                            if !workspace.buildingPreview, build?.status == .passed, let url = goal.previewURL {
+                                Button(url.isFileURL ? "Launch app" : "Open in browser") {
+                                    workspace.openPreview(url)
+                                }
+                                .buttonStyle(TramaButtonStyle.primary)
+                                .disabled(workspace.busy)
+                            }
+                        }
+                        if let build, !workspace.buildingPreview {
+                            Text(build.status == .passed ? "Preview ready" : build.status.label)
+                                .foregroundStyle(build.status == .passed ? TramaTheme.success : TramaTheme.failure)
+                            if build.status != .passed, let output = build.output, !output.isEmpty {
+                                Text(verbatim: output)
+                                    .font(TramaTheme.font)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .projectCard()
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("Local preview unavailable", systemImage: "play.slash")
+                } description: {
+                    Text("There is no supported preview recipe for this revision. You can run a project command in Tests.")
+                } actions: {
+                    Button("Open Tests") { tab = .tests }
+                }
+            }
+        } else if workspace.busy {
+            ProgressView("Loading preview options…")
+        } else {
+            ContentUnavailableView("Refresh the diff to check for a preview", systemImage: "arrow.clockwise")
         }
     }
 

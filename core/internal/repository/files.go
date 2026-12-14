@@ -43,9 +43,26 @@ func (p *Project) CommittedFiles(ctx context.Context, directory string) []string
 	}
 	p.mu.RLock()
 	defer p.mu.RUnlock()
-	entries, err := gitOutput(ctx, p.root, 1<<20, "--literal-pathspecs", "ls-tree", "-r", "-z", "--format=%(objectmode) %(path)", "HEAD", "--", directory)
+	files, _ := regularTreeFiles(ctx, p.root, "HEAD", directory)
+	return files
+}
+
+func (w *Worktree) TreeFiles(ctx context.Context, revision string, paths ...string) ([]string, error) {
+	return regularTreeFiles(ctx, w.path, revision, paths...)
+}
+
+func (w *Worktree) ReadTreeFile(ctx context.Context, revision, name string) (string, error) {
+	if err := validatePath(name); err != nil {
+		return "", err
+	}
+	return gitOutput(ctx, w.path, MaxFileBytes, "cat-file", "blob", revision+":"+name)
+}
+
+func regularTreeFiles(ctx context.Context, directory, revision string, paths ...string) ([]string, error) {
+	args := []string{"--literal-pathspecs", "ls-tree", "-r", "-z", "--format=%(objectmode) %(path)", revision, "--"}
+	entries, err := gitOutput(ctx, directory, 1<<20, append(args, paths...)...)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var files []string
 	for entry := range strings.SplitSeq(entries, "\x00") {
@@ -54,7 +71,7 @@ func (p *Project) CommittedFiles(ctx context.Context, directory string) []string
 			files = append(files, name)
 		}
 	}
-	return files
+	return files, nil
 }
 
 func (p *Project) ReadFile(name string) (Document, error) {

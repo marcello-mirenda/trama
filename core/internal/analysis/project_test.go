@@ -55,17 +55,19 @@ func TestLoadMarkdownLimits(t *testing.T) {
 }
 
 func TestPreviewRecipeAllowlist(t *testing.T) {
-	dir := t.TempDir()
-	for _, cmd := range []string{AppBuild, WebBuild, StaticSite, "other command"} {
-		if err := os.WriteFile(filepath.Join(dir, "Analysis.md"), []byte(buildPrefix+code(cmd)), 0600); err != nil {
-			t.Fatal(err)
-		}
-		want := cmd
-		if cmd == "other command" {
-			want = ""
-		}
-		if got := PreviewCommand(dir); got != want {
-			t.Fatalf("recipe %q got %q", cmd, got)
+	for _, tt := range []struct {
+		files []string
+		want  string
+	}{
+		{[]string{"scripts/build-app.sh"}, AppBuild},
+		{[]string{"package.json", "package-lock.json"}, WebBuild},
+		{[]string{"package.json"}, ""},
+		{[]string{"index.html"}, StaticSite},
+		{[]string{"preview.sh"}, ""},
+	} {
+		manifest := func() (string, error) { return `{"scripts":{"build":"vite build"}}`, nil }
+		if got := detectBuild(tt.files, manifest); got != tt.want {
+			t.Errorf("files %v: got %q, want %q", tt.files, got, tt.want)
 		}
 	}
 }

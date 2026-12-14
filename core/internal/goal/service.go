@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"trama/core/internal/analysis"
-	"trama/core/internal/projectdata"
 	"trama/core/internal/repository"
 )
 
@@ -38,6 +37,11 @@ type Runner interface {
 type ReviewRound struct {
 	Summary  string `json:"summary"`
 	Feedback string `json:"feedback"`
+}
+
+type ReviewResult struct {
+	repository.Proposal
+	PreviewCommand string `json:"previewCommand,omitempty"`
 }
 
 type Info struct {
@@ -256,8 +260,7 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 		return Info{}, err
 	}
 	info := Info{
-		PreviewCommand: analysis.PreviewCommand(projectdata.Directory(s.dataRoot, project.ID())),
-		ID:             id, ProjectID: project.ID(), AgentID: agentID, SkillID: skillID, Prompt: prompt, Branch: worktree.Branch(), BaseCommit: worktree.BaseCommit(),
+		ID: id, ProjectID: project.ID(), AgentID: agentID, SkillID: skillID, Prompt: prompt, Branch: worktree.Branch(), BaseCommit: worktree.BaseCommit(),
 		Clarifications: clarifications,
 		State:          running, Outcome: running, Summary: "The agent is preparing the proposal.",
 		CreatedAt: started, UpdatedAt: time.Now().UnixMilli(),
@@ -409,37 +412,43 @@ func (s *Service) Active(project *repository.Project) *Info {
 	return &info
 }
 
-func (s *Service) Review(ctx context.Context, id string) (repository.Proposal, error) {
+func (s *Service) Review(ctx context.Context, id string) (ReviewResult, error) {
 	g, err := s.lookup(id)
 	if err != nil {
-		return repository.Proposal{}, err
+		return ReviewResult{}, err
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.info.State == running {
-		return repository.Proposal{}, ErrGoalRunning
+		return ReviewResult{}, ErrGoalRunning
 	}
 	if g.info.State != inReview {
-		return repository.Proposal{}, ErrClosedGoal
+		return ReviewResult{}, ErrClosedGoal
 	}
 	g.reviewed = ""
 	proposal, err := g.worktree.Review(ctx)
-	if err == nil {
-		if g.info.Revision != proposal.Revision {
-			if err := g.clearPreview(); err != nil {
-				return repository.Proposal{}, err
-			}
-			g.info.Build = nil
-		}
-		g.info.Revision = proposal.Revision
-		g.info.Files = make([]File, 0, len(proposal.Files))
-		for _, file := range proposal.Files {
-			g.info.Files = append(g.info.Files, File{Path: file.Path, Status: file.Status})
-		}
-		g.reviewed = proposal.Revision
-		s.record(&g.info)
+	if err != nil {
+		return ReviewResult{}, err
 	}
-	return proposal, err
+	if g.info.Revision != proposal.Revision {
+		if err := g.clearPreview(); err != nil {
+			return ReviewResult{}, err
+		}
+		g.info.Build = nil
+	}
+	command, previewErr := analysis.PreviewCommand(ctx, g.worktree, proposal.Revision)
+	if previewErr != nil {
+		log.Printf("detect preview for %s: %v", id, previewErr)
+	}
+	g.info.PreviewCommand = command
+	g.info.Revision = proposal.Revision
+	g.info.Files = make([]File, 0, len(proposal.Files))
+	for _, file := range proposal.Files {
+		g.info.Files = append(g.info.Files, File{Path: file.Path, Status: file.Status})
+	}
+	g.reviewed = proposal.Revision
+	s.record(&g.info)
+	return ReviewResult{Proposal: proposal, PreviewCommand: command}, nil
 }
 
 func (s *Service) Accept(ctx context.Context, id, revision string, confirmFailedTests bool) (Info, error) {
@@ -611,6 +620,7 @@ func (s *Service) Revise(ctx context.Context, id, revision, message string) (Inf
 	g.info.Files = nil
 	g.info.Verification = nil
 	g.info.Build = nil
+	g.info.PreviewCommand = ""
 	g.info.StopRequested = false
 	g.info.Feedback = append(g.info.Feedback, ReviewRound{Summary: g.info.Summary, Feedback: message})
 	// CLI item identifiers are local to a single agent invocation.

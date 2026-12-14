@@ -54,7 +54,6 @@ struct GoalInfo: Decodable, Identifiable {
     var revision: String?
     var files: [TaskFile]?
     let feedback: [ReviewRound]?
-    let previewCommand: String?
     let previewURL: URL?
     let build: Verification?
     let verification: Verification?
@@ -178,6 +177,7 @@ struct TaskFile: Decodable, Identifiable {
 struct Proposal: Decodable {
     let revision: String
     let files: [ChangedFile]
+    let previewCommand: String?
 }
 
 struct ChangedFile: Decodable, Identifiable {

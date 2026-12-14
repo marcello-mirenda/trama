@@ -1,6 +1,7 @@
 package analysis
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -109,7 +110,13 @@ func summarize(project *repository.Project, snapshot repository.Snapshot) string
 	var report strings.Builder
 	readmeContent := readmeDetails(project, readme, snapshot.Files)
 	fmt.Fprintf(&report, "# %s\n\n## Overview\n\n", singleLine(filepath.Base(snapshot.Root)))
-	if cmd := detectBuild(project, snapshot.Files); cmd != "" {
+	if cmd := detectBuild(snapshot.Files, func() (string, error) {
+		if project == nil {
+			return "", repository.ErrUnsupportedFile
+		}
+		doc, err := project.ReadFile("package.json")
+		return doc.Content, err
+	}); cmd != "" {
 		fmt.Fprintln(&report, buildPrefix+code(cmd))
 	}
 	if readme != "" {
@@ -509,15 +516,25 @@ const (
 	buildPrefix = "- **Local preview** · "
 )
 
-func detectBuild(project *repository.Project, files []string) string {
+func PreviewCommand(ctx context.Context, worktree *repository.Worktree, revision string) (string, error) {
+	files, err := worktree.TreeFiles(ctx, revision, "scripts/build-app.sh", "package.json", "package-lock.json", "index.html")
+	if err != nil {
+		return "", err
+	}
+	return detectBuild(files, func() (string, error) {
+		return worktree.ReadTreeFile(ctx, revision, "package.json")
+	}), nil
+}
+
+func detectBuild(files []string, manifest func() (string, error)) string {
 	if slices.Contains(files, "scripts/build-app.sh") {
 		return AppBuild
 	}
 	if slices.Contains(files, "package.json") {
-		if project != nil && slices.Contains(files, "package-lock.json") {
-			doc, err := project.ReadFile("package.json")
+		if slices.Contains(files, "package-lock.json") {
+			content, err := manifest()
 			var pkg struct{ Scripts map[string]string }
-			if err == nil && json.Unmarshal([]byte(doc.Content), &pkg) == nil && strings.TrimSpace(pkg.Scripts["build"]) != "" {
+			if err == nil && json.Unmarshal([]byte(content), &pkg) == nil && strings.TrimSpace(pkg.Scripts["build"]) != "" {
 				return WebBuild
 			}
 		}
@@ -525,25 +542,6 @@ func detectBuild(project *repository.Project, files []string) string {
 	}
 	if slices.Contains(files, "index.html") {
 		return StaticSite
-	}
-	return ""
-}
-
-// Only known recipes are executable, even for edited reports.
-func PreviewCommand(dir string) string {
-	md, err := readMarkdown(filepath.Join(dir, "Analysis.md"))
-	if err != nil {
-		return ""
-	}
-	for line := range strings.SplitSeq(md, "\n") {
-		if strings.HasPrefix(line, buildPrefix) {
-			for _, cmd := range []string{AppBuild, WebBuild, StaticSite} {
-				if line == buildPrefix+code(cmd) {
-					return cmd
-				}
-			}
-			return ""
-		}
 	}
 	return ""
 }

@@ -26,6 +26,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var localChangesMessage: String?
     @Published private(set) var localChangesRevision = 0
     @Published private(set) var verifying = false
+    @Published private(set) var buildingPreview = false
     @Published var text = ""
     @Published var errorMessage: String?
     @Published var pendingAction: Action?
@@ -251,10 +252,24 @@ final class Workspace: ObservableObject {
     }
 
     func buildPreview() {
-        guard let goal, let proposal, let client = daemon?.client else { return }
+        guard !busy, let goal, let proposal, proposal.previewCommand != nil, let client = daemon?.client else { return }
+        buildingPreview = true
         runGoal {
+            defer { self.buildingPreview = false }
             let result = try await client.preview(goal: goal.id, revision: proposal.revision)
             self.mergeGoal(result)
+        }
+    }
+
+    func openPreview(_ url: URL) {
+        runGoal {
+            if url.isFileURL {
+                let config = NSWorkspace.OpenConfiguration()
+                config.createsNewApplicationInstance = true
+                _ = try await NSWorkspace.shared.openApplication(at: url, configuration: config)
+            } else if !NSWorkspace.shared.open(url) {
+                throw LocalError.requestFailed("Trama could not open the preview in your browser.")
+            }
         }
     }
 

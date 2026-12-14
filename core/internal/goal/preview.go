@@ -14,6 +14,8 @@ import (
 	"trama/core/internal/analysis"
 )
 
+var ErrPreviewUnavailable = errors.New("no preview recipe for this revision")
+
 func (g *execution) clearPreview() error {
 	if g.closeServer != nil {
 		g.closeServer()
@@ -41,7 +43,7 @@ func (s *Service) Preview(ctx context.Context, id, revision string) (Info, error
 	}
 	cmd := g.info.PreviewCommand
 	if cmd == "" {
-		return Info{}, ErrInvalidCommand
+		return Info{}, ErrPreviewUnavailable
 	}
 	if err := g.clearPreview(); err != nil {
 		return Info{}, err

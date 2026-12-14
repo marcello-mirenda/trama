@@ -442,3 +442,35 @@ func TestAnalyzeNpmPreview(t *testing.T) {
 	regenerate()
 	check(false)
 }
+
+func TestPreviewRecipeFollowsReviewedTree(t *testing.T) {
+	root, base := goalFixture(t)
+	var checkout string
+	api := newHandler("test-token", runnerFunc(func(_ context.Context, dir, _ string) (string, error) {
+		checkout = dir
+		writeFixture(t, filepath.Join(dir, "package.json"), `{"scripts":{"build":"vite build"}}`)
+		writeFixture(t, filepath.Join(dir, "package-lock.json"), "{}")
+		return "Add a web build", nil
+	}), t.TempDir())
+	defer api.Close()
+	project := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", 200, map[string]string{"path": root}))
+	if strings.Contains(project.Analysis.Markdown, "Local preview") {
+		t.Fatal("the saved analysis should predate the proposed build")
+	}
+	started := responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", 201, map[string]string{
+		"projectId": project.ID, "prompt": "Add a web build",
+	}))
+	path := "/v1/goals/" + started.ID
+	review := responseAs[goal.ReviewResult](t, goalRequest(t, api, "GET", path+"/diff", 200, nil))
+	if review.PreviewCommand != "npm ci && npm run build" {
+		t.Fatalf("missing recipe for the newly added files: %+v", review)
+	}
+	writeFixture(t, filepath.Join(checkout, "package.json"), `{"scripts":{}}`)
+	changed := responseAs[goal.ReviewResult](t, goalRequest(t, api, "GET", path+"/diff", 200, nil))
+	if changed.Revision == review.Revision || changed.PreviewCommand != "" {
+		t.Fatalf("review kept an obsolete recipe: %+v", changed)
+	}
+	goalRequest(t, api, "POST", path+"/preview", 409, map[string]string{"revision": review.Revision})
+	goalRequest(t, api, "POST", path+"/preview", 422, map[string]string{"revision": changed.Revision})
+	assertOriginal(t, root, base)
+}

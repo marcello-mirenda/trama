@@ -261,6 +261,8 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusGatewayTimeout, "The agent took too long to analyze the objective. Try again.")
 	case errors.Is(err, goal.ErrInvalidCommand):
 		problem(w, http.StatusBadRequest, "Enter a test command of up to 4,096 bytes.")
+	case errors.Is(err, goal.ErrPreviewUnavailable):
+		problem(w, http.StatusUnprocessableEntity, "Trama found no local preview recipe in this revision.")
 	case errors.Is(err, goal.ErrConfirmTests):
 		problem(w, http.StatusConflict, "Confirm that you want to accept the proposal with failing tests.")
 	case errors.Is(err, goal.ErrUnknownGoal):

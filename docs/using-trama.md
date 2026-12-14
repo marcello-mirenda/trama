@@ -10,10 +10,10 @@ Choose **Open Project** (⌘O) and select a folder inside a local Git repository
 2. Follow messages, file changes, checks, and errors in **Activity**. Expand a command group to inspect the individual entries. Use **Stop** to interrupt the task and review the changes made so far.
 3. Inspect **Diff** and use **Tests** to run a command in the temporary checkout. Trama saves the result and its log for the version of the diff you tested.
 4. Enter feedback and choose **Request changes** to continue with the same agent in the same checkout. Review history keeps earlier summaries and feedback. Run tests again after each revision.
-5. When available, choose **Build preview**, then **Open preview**. Each build uses a fresh copy of the reviewed files. Only build trusted projects because the displayed command can execute project code.
+5. In **Preview**, choose **Prepare preview**, then **Launch app** or **Open in browser** when available. Trama detects the preview recipe from the reviewed revision and prepares it in a fresh copy of those files. Only build trusted projects because the displayed command can execute project code.
 6. Choose **Accept to branch** to commit the reviewed changes onto a local `trama/<id>` branch using your Git name and email. Choose **Discard proposal** to remove the temporary checkout and its changes. Both actions delete the preview, as do rebuilding, requesting changes and quitting Trama.
 
-For existing projects, use **Regenerate** before starting a task to refresh preview detection. Trama recognizes a root static site with index.html, npm projects with a lockfile and a build script producing a site in dist/, build/ or out/, and scripts/build-app.sh producing a macOS app in build/. Web previews use a temporary loopback address. Quit a launched app before replacing its build.
+Trama recognizes a root static site with `index.html`, npm projects with a lockfile and a build script producing a site in `dist/`, `build/` or `out/`, and `scripts/build-app.sh` producing a macOS app in `build/`. Web previews use a temporary loopback address. App previews launch in a separate instance. Quit a launched app before replacing its build.
 
 The **Tasks** page keeps a history of each objective, its summary, affected files, activity, and the latest test result when available. Choose **Review Go Changes** with **Codex** to add two review passes to a Go task, or select a committed project skill with **Claude Code**. [Skills and subagents](skills.md)
 
