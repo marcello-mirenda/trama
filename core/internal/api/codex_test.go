@@ -60,6 +60,88 @@ sleep 30
 	assertOriginal(t, root, base)
 }
 
+func TestCodexSkillUsesWorktreeAndShowsReviewerResults(t *testing.T) {
+	root, _ := goalFixture(t)
+	const skill = "review-go-changes"
+	const skillPath = ".agents/skills/" + skill + "/SKILL.md"
+	executable := filepath.Join(t.TempDir(), "codex-fixture")
+	script := `#!/bin/sh
+set -eu
+test -f .agents/skills/review-go-changes/SKILL.md
+prompt=$(cat)
+case "$prompt" in
+  *'[$review-go-changes]('*'/checkout/.agents/skills/review-go-changes/SKILL.md)'*'Update Go code'*) ;;
+  *) exit 1 ;;
+esac
+printf '%s\n' 'reviewed proposal' > change.go
+cat <<'EOF'
+{"type":"item.started","item":{"id":"a","type":"collab_tool_call","tool":"spawn_agent","sender_thread_id":"root-thread","prompt":"Go diff review: private assignment"}}
+{"type":"item.completed","item":{"id":"a","type":"collab_tool_call","tool":"spawn_agent","status":"completed","receiver_thread_ids":["diff-thread"]}}
+{"type":"item.completed","item":{"id":"b","type":"collab_tool_call","tool":"spawn_agent","status":"completed","receiver_thread_ids":["test-thread"],"sender_thread_id":"root-thread","prompt":"Go test coverage: private assignment"}}
+EOF
+while [ ! -f "$TRAMA_TEST_RELEASE_REVIEWERS" ]; do sleep 0.02; done
+cat <<'EOF'
+{"type":"item.completed","item":{"id":"wait","type":"collab_tool_call","tool":"wait","status":"completed","agents_states":{"diff-thread":{"status":"completed","message":"private result"},"test-thread":{"status":"errored"}}}}
+{"type":"item.completed","item":{"id":"close","type":"collab_tool_call","tool":"close_agent","status":"completed","agents_states":{"diff-thread":{"status":"shutdown"}}}}
+{"type":"item.completed","item":{"type":"agent_message","text":"Updated Go code and reviewed the diff."}}
+{"type":"turn.completed"}
+EOF
+`
+	writeFixture(t, executable, script)
+	if err := os.Chmod(executable, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TRAMA_CODEX_PATH", executable)
+	releaseReviewers := filepath.Join(t.TempDir(), "release")
+	t.Setenv("TRAMA_TEST_RELEASE_REVIEWERS", releaseReviewers)
+	api := New("test-token", t.TempDir())
+	t.Cleanup(api.Close)
+	project := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", http.StatusOK, map[string]string{"path": root}))
+	request := map[string]string{"projectId": project.ID, "agentId": "codex", "skillId": skill, "prompt": "Update Go code"}
+	goalRequest(t, api, "POST", "/v1/goals", http.StatusConflict, request)
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, skillPath)), 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeFixture(t, filepath.Join(root, skillPath), "---\nname: review-go-changes\ndescription: Review a Go diff.\n---\nReview the current changes.\n")
+	fixtureGit(t, root, "add", "--", skillPath)
+	fixtureGit(t, root, "commit", "-m", "Add review skill")
+	base := fixtureGit(t, root, "rev-parse", "HEAD")
+	agents := responseAs[[]goal.Agent](t, goalRequest(t, api, "GET", "/v1/agents?projectId="+project.ID, http.StatusOK, nil))
+	if len(agents[0].Skills) != 1 || agents[0].Skills[0].ID != skill {
+		t.Fatalf("expected the committed skill for Codex: %+v", agents)
+	}
+	started := responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", http.StatusCreated, request))
+	if started.SkillID != skill || started.Prompt != request["prompt"] {
+		t.Fatalf("unexpected task objective or skill: %+v", started)
+	}
+	taskPath := "/v1/projects/" + project.ID + "/tasks/" + started.ID
+	running := waitForTask(t, api, taskPath, func(info goal.Info) bool { return len(info.Activity) >= 2 })
+	if running.Activity[0].State != "running" || running.Activity[1].State != "running" {
+		t.Fatalf("starting a reviewer must leave its activity running: %+v", running.Activity)
+	}
+	writeFixture(t, releaseReviewers, "")
+	finished := waitForTask(t, api, taskPath, func(info goal.Info) bool { return info.State == "review" })
+	activity := finished.Activity
+	if finished.Outcome != "completed" || finished.SkillID != skill || len(activity) != 4 ||
+		activity[0].Message != "Correctness reviewer" || activity[0].State != "succeeded" ||
+		activity[1].Message != "Test coverage reviewer" || activity[1].State != "failed" ||
+		activity[0].ID != running.Activity[0].ID || activity[1].ID != running.Activity[1].ID {
+		t.Fatalf("unexpected final activity: %+v", finished)
+	}
+	for _, event := range activity[:2] {
+		if event.Kind != "subagent" || event.Detail != "Delegated by Codex" {
+			t.Fatalf("unexpected reviewer details: %+v", event)
+		}
+	}
+	path := "/v1/goals/" + started.ID
+	review := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", path+"/diff", http.StatusOK, nil))
+	if len(review.Files) != 1 || review.Files[0].Path != "change.go" {
+		t.Fatalf("expected one proposal with the reviewed change: %+v", review)
+	}
+	goalRequest(t, api, "POST", path+"/discard", http.StatusOK, nil)
+	assertOriginal(t, root, base)
+}
+
 func waitForTask(t *testing.T, api http.Handler, path string, ready func(goal.Info) bool) goal.Info {
 	t.Helper()
 	deadline := time.Now().Add(4 * time.Second)

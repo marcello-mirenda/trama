@@ -195,12 +195,14 @@ struct LocalClient {
         )
     }
 
-    func agents() async throws -> [AgentOption] {
-        try await request("GET", "/v1/agents")
+    func agents(project: String) async throws -> [AgentOption] {
+        try await request("GET", "/v1/agents", queryItems: [URLQueryItem(name: "projectId", value: project)])
     }
 
-    func startGoal(project: String, prompt: String, agent: String) async throws -> GoalInfo {
-        let body = try JSONEncoder().encode(["projectId": project, "prompt": prompt, "agentId": agent])
+    func startGoal(project: String, prompt: String, agent: String, skill: String?) async throws -> GoalInfo {
+        var parameters = ["projectId": project, "prompt": prompt, "agentId": agent]
+        parameters["skillId"] = skill
+        let body = try JSONEncoder().encode(parameters)
         return try await request("POST", "/v1/goals", body: body)
     }
 

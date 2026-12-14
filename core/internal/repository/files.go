@@ -2,6 +2,7 @@ package repository
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -24,6 +25,16 @@ var (
 type Document struct {
 	Content string `json:"content"`
 	Version string `json:"version"`
+}
+
+func (p *Project) HasCommittedFile(ctx context.Context, revision, name string) bool {
+	if validatePath(name) != nil {
+		return false
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	mode, err := gitOutput(ctx, p.root, 64, "--literal-pathspecs", "ls-tree", "-z", "--format=%(objectmode)", revision, "--", name)
+	return err == nil && (mode == "100644\x00" || mode == "100755\x00")
 }
 
 func (p *Project) ReadFile(name string) (Document, error) {

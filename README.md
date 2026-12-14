@@ -27,6 +27,8 @@ Trama uses the installed Codex CLI, including the version distributed with the C
 
 **Activity** highlights Codex messages, changed files, recognized checks, and errors. Each command has one entry for its status and result when available. Expand a background command group to inspect the individual entries. Full logs for checks started from Trama are available in **Tests**.
 
+In **New task**, choose **Codex** and select **Review Go Changes** under **Skill**. Trama offers the skill when `.agents/skills/review-go-changes/SKILL.md` is committed on the checked-out branch. After implementing the objective, Codex delegates a correctness review and a test coverage review. **Activity** shows the reviewers and their status when the CLI reports it. The selected skill appears in task history, and the changes arrive together in the task's diff.
+
 Trama saves project analysis and task history under `~/Library/Application Support/Trama/Projects/<project-id>/`, outside the repository. History includes the objective, summary, affected files, commit, and latest test result with its log. Set `TRAMA_DATA_DIR` to use a different data directory during development.
 
 ```sh

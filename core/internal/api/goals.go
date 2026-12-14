@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"trama/core/internal/goal"
+	"trama/core/internal/repository"
 )
 
 func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
@@ -12,6 +13,7 @@ func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
 		ProjectID string `json:"projectId"`
 		Prompt    string `json:"prompt"`
 		AgentID   string `json:"agentId"`
+		SkillID   string `json:"skillId"`
 	}
 	if !decode(w, r, 6*goal.MaxPromptBytes+1024, &request) {
 		return
@@ -21,7 +23,7 @@ func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	started, err := s.goals.Start(r.Context(), project, request.Prompt, request.AgentID)
+	started, err := s.goals.Start(r.Context(), project, request.Prompt, request.AgentID, request.SkillID)
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -30,7 +32,16 @@ func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s server) agents(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.goals.Agents())
+	var project *repository.Project
+	if id := r.URL.Query().Get("projectId"); id != "" {
+		var err error
+		project, err = s.repositories.Project(id)
+		if err != nil {
+			respond(w, nil, err)
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, s.goals.Agents(r.Context(), project))
 }
 
 func (s server) cancelGoal(w http.ResponseWriter, r *http.Request) {

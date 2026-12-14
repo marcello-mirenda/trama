@@ -139,6 +139,9 @@ struct TaskDetails: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Objective").font(.headline)
                 Text(task.prompt).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                if let skill = task.skillName {
+                    Label(skill, systemImage: "sparkles").foregroundStyle(TramaTheme.muted)
+                }
             }
             .projectCard()
 

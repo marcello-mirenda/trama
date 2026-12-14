@@ -237,6 +237,10 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusConflict, "Review will be available when the agent finishes.")
 	case errors.Is(err, goal.ErrUnknownAgent):
 		problem(w, http.StatusBadRequest, "The selected agent is unavailable.")
+	case errors.Is(err, goal.ErrUnknownSkill):
+		problem(w, http.StatusBadRequest, "Choose a skill supported by the selected agent.")
+	case errors.Is(err, goal.ErrUnavailableSkill):
+		problem(w, http.StatusConflict, "The selected skill is unavailable in this branch's committed files.")
 	case errors.Is(err, goal.ErrCodexUnavailable):
 		problem(w, http.StatusServiceUnavailable, "Codex CLI not found. Install Codex or set TRAMA_CODEX_PATH to its executable.")
 	case errors.Is(err, goal.ErrServiceClosed):

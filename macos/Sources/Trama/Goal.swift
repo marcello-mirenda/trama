@@ -32,6 +32,7 @@ struct GoalInfo: Decodable, Identifiable {
     let id: String
     let projectId: String
     let agentId: String?
+    let skillId: String?
     let prompt: String
     let branch: String
     let baseCommit: String
@@ -52,6 +53,7 @@ struct GoalInfo: Decodable, Identifiable {
 
     var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
     var agentName: String { agentId == "codex" ? "Codex" : "Demo" }
+    var skillName: String? { skillId == "review-go-changes" ? "Review Go Changes" : skillId }
 }
 
 struct AgentOption: Decodable, Identifiable {
@@ -59,6 +61,12 @@ struct AgentOption: Decodable, Identifiable {
     let name: String
     let available: Bool
     let message: String?
+    let skills: [SkillOption]?
+}
+
+struct SkillOption: Decodable, Equatable, Identifiable {
+    let id: String
+    let name: String
 }
 
 struct GoalActivity: Decodable, Identifiable, Equatable {
@@ -105,6 +113,7 @@ struct GoalActivity: Decodable, Identifiable, Equatable {
         case "file": "doc.text"
         case "command": "terminal"
         case "check": "testtube.2"
+        case "subagent": "person.crop.circle"
         case "error": "exclamationmark.triangle"
         default: "circle.dotted"
         }

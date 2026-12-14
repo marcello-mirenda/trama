@@ -8,6 +8,7 @@ struct GoalView: View {
     @State private var confirmFailedTests = false
     @State private var command = ""
     @State private var agentID = "codex"
+    @State private var skillID: String?
     @State private var tab: Tab = .summary
     @State private var showsLocalChanges = false
 
@@ -60,8 +61,12 @@ struct GoalView: View {
         .onChange(of: workspace.goal?.state) {
             if workspace.goal?.state == .review && workspace.proposal == nil { workspace.refreshProposal() }
         }
+        .onChange(of: availableSkills) {
+            if selectedSkill == nil { skillID = nil }
+        }
         .onChange(of: workspace.goal?.id, initial: true) {
             tab = .summary
+            if workspace.goal == nil { skillID = nil }
             command = workspace.goal?.verification?.command ?? workspace.tasks.compactMap(\.verification).first?.command ?? ""
         }
         .sheet(isPresented: $showsLocalChanges) { LocalChangesView(workspace: workspace) }
@@ -87,6 +92,15 @@ struct GoalView: View {
                 Picker("Agent", selection: $agentID) {
                     ForEach(workspace.agents) { agent in
                         Text(agent.available ? agent.name : "\(agent.name) (unavailable)").tag(agent.id)
+                    }
+                }
+                .disabled(workspace.busy)
+            }
+            if !availableSkills.isEmpty {
+                Picker("Skill", selection: $skillID) {
+                    Text("None").tag(nil as String?)
+                    ForEach(availableSkills) { skill in
+                        Text(skill.name).tag(Optional(skill.id))
                     }
                 }
                 .disabled(workspace.busy)
@@ -120,7 +134,7 @@ struct GoalView: View {
                     .buttonStyle(TramaButtonStyle.secondary)
                     .disabled(workspace.busy)
                 Spacer()
-                Button("Start task") { workspace.startGoal(prompt: prompt, agent: agentID) }
+                Button("Start task") { workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id) }
                     .buttonStyle(TramaButtonStyle.primary)
                     .disabled(workspace.busy || workspace.hasChanges || workspace.project?.dirty == true ||
                               selectedAgent?.available != true ||
@@ -130,6 +144,8 @@ struct GoalView: View {
     }
 
     private var selectedAgent: AgentOption? { workspace.agents.first { $0.id == agentID } }
+    private var availableSkills: [SkillOption] { selectedAgent?.skills ?? [] }
+    private var selectedSkill: SkillOption? { availableSkills.first { $0.id == skillID } }
 
     private var agentHelp: String {
         if let message = selectedAgent?.message { return message }
@@ -140,8 +156,11 @@ struct GoalView: View {
     private func activity(_ goal: GoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(goal.prompt).font(.headline).lineLimit(4).textSelection(.enabled)
-            Label("\(goal.agentName) · \(goal.branch)", systemImage: "arrow.triangle.branch")
-                .font(.callout).foregroundStyle(TramaTheme.muted)
+            HStack(spacing: 12) {
+                Label("\(goal.agentName) · \(goal.branch)", systemImage: "arrow.triangle.branch")
+                if let skill = goal.skillName { Label(skill, systemImage: "sparkles") }
+            }
+            .font(.callout).foregroundStyle(TramaTheme.muted)
             GoalActivityView(events: goal.activity ?? [], followsLatest: true)
             HStack {
                 if workspace.goalError != nil {

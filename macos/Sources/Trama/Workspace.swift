@@ -155,20 +155,21 @@ final class Workspace: ObservableObject {
     }
 
     func loadAgents() async {
-        guard let client = daemon?.client else { return }
+        guard let project, let client = daemon?.client else { return }
         do {
-            agents = try await client.agents()
+            let options = try await client.agents(project: project.id)
+            if !Task.isCancelled, self.project?.id == project.id { agents = options }
         } catch {
             if !Task.isCancelled { goalError = error.localizedDescription }
         }
     }
 
-    func startGoal(prompt: String, agent: String) {
+    func startGoal(prompt: String, agent: String, skill: String?) {
         guard !hasChanges, let project, let client = daemon?.client else { return }
         runGoal {
             let started: GoalInfo
             do {
-                started = try await client.startGoal(project: project.id, prompt: prompt, agent: agent)
+                started = try await client.startGoal(project: project.id, prompt: prompt, agent: agent, skill: skill)
             } catch {
                 if let latest = try? await client.project(id: project.id) { self.updateProject(latest) }
                 throw error

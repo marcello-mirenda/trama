@@ -15,14 +15,16 @@ import (
 )
 
 var (
-	ErrInvalidPrompt = errors.New("invalid goal description")
-	ErrActiveGoal    = errors.New("the repository already has an active goal")
-	ErrUnknownGoal   = errors.New("unknown goal")
-	ErrClosedGoal    = errors.New("the goal is closed")
-	ErrReviewNeeded  = errors.New("a current, non-empty review is required")
-	ErrServiceClosed = errors.New("the goal service is shutting down")
-	ErrUnknownAgent  = errors.New("unknown agent")
-	ErrGoalRunning   = errors.New("the agent is still running")
+	ErrInvalidPrompt    = errors.New("invalid goal description")
+	ErrActiveGoal       = errors.New("the repository already has an active goal")
+	ErrUnknownGoal      = errors.New("unknown goal")
+	ErrClosedGoal       = errors.New("the goal is closed")
+	ErrReviewNeeded     = errors.New("a current, non-empty review is required")
+	ErrServiceClosed    = errors.New("the goal service is shutting down")
+	ErrUnknownAgent     = errors.New("unknown agent")
+	ErrUnknownSkill     = errors.New("unknown skill for this agent")
+	ErrUnavailableSkill = errors.New("the skill is not in this checkout's base commit")
+	ErrGoalRunning      = errors.New("the agent is still running")
 )
 
 const MaxPromptBytes = 4096
@@ -35,6 +37,7 @@ type Info struct {
 	ID             string        `json:"id"`
 	ProjectID      string        `json:"projectId"`
 	AgentID        string        `json:"agentId,omitempty"`
+	SkillID        string        `json:"skillId,omitempty"`
 	Prompt         string        `json:"prompt"`
 	Branch         string        `json:"branch"`
 	BaseCommit     string        `json:"baseCommit"`
@@ -55,11 +58,20 @@ type Info struct {
 }
 
 type Agent struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	Available bool   `json:"available"`
-	Message   string `json:"message,omitempty"`
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Available bool    `json:"available"`
+	Message   string  `json:"message,omitempty"`
+	Skills    []Skill `json:"skills,omitempty"`
 }
+
+type Skill struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+const reviewGoSkillID = "review-go-changes"
+const reviewGoSkillPath = ".agents/skills/" + reviewGoSkillID + "/SKILL.md"
 
 type ActivityUpdate struct {
 	Kind     string `json:"kind"`
@@ -122,22 +134,27 @@ func New(runner Runner, dataRoot string) *Service {
 	}
 }
 
-func (s *Service) Agents() []Agent {
+func (s *Service) Agents(ctx context.Context, project *repository.Project) []Agent {
 	_, err := resolveCodex()
 	codex := Agent{ID: "codex", Name: "Codex", Available: err == nil}
 	if err != nil {
 		codex.Message = "Codex CLI not found. Install Codex or set TRAMA_CODEX_PATH to its executable."
+	} else if project != nil && project.HasCommittedFile(ctx, "HEAD", reviewGoSkillPath) {
+		codex.Skills = []Skill{{ID: reviewGoSkillID, Name: "Review Go Changes"}}
 	}
 	return []Agent{codex, {ID: "demo", Name: "Demo", Available: true}}
 }
 
-func (s *Service) Start(ctx context.Context, project *repository.Project, prompt, agentID string) (Info, error) {
+func (s *Service) Start(ctx context.Context, project *repository.Project, prompt, agentID, skillID string) (Info, error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" || len(prompt) > MaxPromptBytes || strings.ContainsRune(prompt, 0) {
 		return Info{}, ErrInvalidPrompt
 	}
 	if agentID == "" {
 		agentID = "demo"
+	}
+	if skillID != "" && (agentID != "codex" || skillID != reviewGoSkillID) {
+		return Info{}, ErrUnknownSkill
 	}
 	var runner Runner = s.runner
 	switch agentID {
@@ -147,6 +164,7 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 		if err != nil {
 			return Info{}, err
 		}
+		codex.reviewGoChanges = skillID == reviewGoSkillID
 		runner = codex
 	default:
 		return Info{}, ErrUnknownAgent
@@ -175,6 +193,12 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 	ctx = context.WithoutCancel(ctx)
 	started := time.Now().UnixMilli()
 	worktree, err := project.CreateWorktree(ctx)
+	if err == nil && skillID != "" && !project.HasCommittedFile(ctx, worktree.BaseCommit(), reviewGoSkillPath) {
+		if removeErr := worktree.Remove(ctx); removeErr != nil {
+			log.Printf("remove worktree after unavailable skill: %v", removeErr)
+		}
+		err = ErrUnavailableSkill
+	}
 	if err != nil {
 		s.mu.Lock()
 		delete(s.active, key)
@@ -182,7 +206,7 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 		return Info{}, err
 	}
 	info := Info{
-		ID: id, ProjectID: project.ID(), AgentID: agentID, Prompt: prompt, Branch: worktree.Branch(), BaseCommit: worktree.BaseCommit(),
+		ID: id, ProjectID: project.ID(), AgentID: agentID, SkillID: skillID, Prompt: prompt, Branch: worktree.Branch(), BaseCommit: worktree.BaseCommit(),
 		State: running, Outcome: running, Summary: "The agent is preparing the proposal.",
 		CreatedAt: started, UpdatedAt: time.Now().UnixMilli(),
 	}

@@ -19,7 +19,8 @@ import (
 var ErrCodexUnavailable = errors.New("Codex CLI unavailable")
 
 type CodexRunner struct {
-	Executable string
+	Executable      string
+	reviewGoChanges bool
 }
 
 func resolveCodex() (CodexRunner, error) {
@@ -64,7 +65,15 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		"exec", "--sandbox", "workspace-write", "--ignore-user-config", "--ephemeral", "--color", "never", "--json", "--cd", directory, "-")
 	cmd.Dir = directory
 	cmd.Env = append(cmd.Environ(), "TMPDIR="+scratch)
-	cmd.Stdin = strings.NewReader("Work in this worktree. Leave the changes uncommitted for review and do not push. Write progress updates and the final summary in English. Summarize what changed, why the implementation works, and the tests you actually ran.\n\nObjective:\n" + prompt)
+	instructions := "Work in this worktree. Leave the changes uncommitted for review and do not push. Write progress updates and the final summary in English. Summarize what changed, why the implementation works, and the tests you actually ran."
+	if runner.reviewGoChanges {
+		skillPath, err := filepath.EvalSymlinks(filepath.Join(directory, reviewGoSkillPath))
+		if err != nil {
+			return "", codexFailure("The Review Go Changes skill is missing from this task's worktree.")
+		}
+		instructions += "\nUse [$" + reviewGoSkillID + "](" + skillPath + ") to complete the objective. Read " + reviewGoSkillPath + " in this worktree if needed."
+	}
+	cmd.Stdin = strings.NewReader(instructions + "\n\nObjective:\n" + prompt)
 	stderr := &testOutput{}
 	cmd.Stderr = stderr
 	stdout, err := cmd.StdoutPipe()
@@ -117,6 +126,8 @@ type codexStream struct {
 	diagnostic   string
 	completed    bool
 	failed       bool
+	spawns       map[string]*ActivityUpdate
+	subagents    map[string]*ActivityUpdate
 }
 
 type codexEvent struct {
@@ -133,7 +144,8 @@ type codexEvent struct {
 		Status   string `json:"status"`
 		Output   string `json:"aggregated_output"`
 		ExitCode *int   `json:"exit_code"`
-		Changes  []struct {
+		codexCollaboration
+		Changes []struct {
 			Path string `json:"path"`
 			Kind string `json:"kind"`
 		} `json:"changes"`
@@ -169,6 +181,10 @@ func readCodex(input io.Reader, directory string, emit func(ActivityUpdate)) (co
 }
 
 func (stream *codexStream) consume(event codexEvent, roots []string, emit func(ActivityUpdate)) {
+	if event.Item.Type == "collab_tool_call" {
+		stream.consumeCollaboration(event, emit)
+		return
+	}
 	switch event.Type {
 	case "turn.started":
 		emit(ActivityUpdate{Kind: "status", Message: "Codex started working."})
