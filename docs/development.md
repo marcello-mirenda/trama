@@ -17,9 +17,27 @@ Trama uses the installed Codex CLI, including the version distributed with the C
 
 ## Claude Code setup
 
-Install Claude Code and run `claude auth login`, then select **Claude Code** in **New task**. Trama looks for `claude` on `PATH` and in common install locations, including `~/.local/bin/claude`. Set `TRAMA_CLAUDE_PATH` to an absolute executable path to choose a different installation. Use a current CLI that supports `--restricted`. [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference)
+Install a current Claude Code CLI that supports `--restricted`, then select **Claude Code** in **New task**. For Anthropic sign-in, run `claude auth login`. Trama looks for `claude` on `PATH` and in common install locations, including `~/.local/bin/claude`. Set `TRAMA_CLAUDE_PATH` to an absolute executable path to choose a different installation. [Claude Code CLI reference](https://code.claude.com/docs/en/cli-reference)
 
 Trama runs Claude Code in restricted print mode with structured activity events and a Bash sandbox. The session denies interactive approval requests and requires the sandbox to be available. It uses the worktree and a temporary directory for task edits and protects the repository’s shared Git metadata. The CLI uses local credentials and retains any applicable organization policy. [Headless mode](https://code.claude.com/docs/en/headless) · [Bash sandboxing](https://code.claude.com/docs/en/sandbox-reference)
+
+### Amazon Bedrock
+
+Trama reads the Bedrock configuration saved by the Claude Code setup wizard in `~/.claude/settings.json` or `$CLAUDE_CONFIG_DIR/settings.json`. This works when Trama opens from Finder. For a configuration set only through shell exports, save the Bedrock variables in the user settings file or launch the Trama executable from that shell. Values passed to Trama in its environment take precedence. [Claude Code on Amazon Bedrock](https://code.claude.com/docs/en/amazon-bedrock)
+
+For example, merge these fields into your user settings for an existing AWS profile. Use the profile and region configured on your machine.
+
+```json
+{
+  "env": {
+    "CLAUDE_CODE_USE_BEDROCK": "1",
+    "AWS_PROFILE": "bedrock",
+    "AWS_REGION": "eu-west-1"
+  }
+}
+```
+
+For an expired AWS SSO session, run `aws sso login --profile bedrock` with your profile name and retry the task. This also applies if your interactive Claude setup normally refreshes the session with `awsAuthRefresh`. [AWS SSO setup](https://code.claude.com/docs/en/amazon-bedrock)
 
 ## Local data
 

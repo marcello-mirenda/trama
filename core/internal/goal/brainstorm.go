@@ -97,12 +97,10 @@ func brainstormClaude(ctx context.Context, directory, input string) (string, err
 	if err != nil {
 		return "", err
 	}
-	cmd := localCommand(ctx, runner.executable,
+	cmd, bedrock := runner.command(ctx, directory,
 		"-p", "--output-format", "json", "--json-schema", brainstormSchema, "--no-session-persistence",
 		"--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
 		"--settings", `{"disableAllHooks":true}`, "--tools", "", "--disallowedTools", "mcp__*")
-	cmd.Dir = directory
-	cmd.Env = append(cmd.Environ(), "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
 	cmd.Stdin = strings.NewReader(input)
 	var stdout, stderr testOutput
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -114,7 +112,7 @@ func brainstormClaude(ctx context.Context, directory, input string) (string, err
 	decodeErr := json.Unmarshal(stdout.buffer.Bytes(), &result)
 	if runErr != nil || decodeErr != nil || result.Subtype != "success" || result.IsError {
 		diagnostic := strings.Join(result.Errors, "\n") + "\n" + result.Result + "\n" + stderr.buffer.String()
-		return "", claudeError(diagnostic, "Claude Code could not analyze the objective.")
+		return "", claudeError(diagnostic, bedrock, "Claude Code could not analyze the objective.")
 	}
 	return string(result.StructuredOutput), nil
 }

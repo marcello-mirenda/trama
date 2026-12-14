@@ -77,3 +77,59 @@ EOF
 	goalRequest(t, api, "POST", path+"/discard", http.StatusOK, nil)
 	assertOriginal(t, root, base)
 }
+
+func TestClaudeTaskAndBrainstormUseBedrockUserSettings(t *testing.T) {
+	root, _ := goalFixture(t)
+	config := t.TempDir()
+	writeFixture(t, filepath.Join(config, "settings.json"), `{
+		"env": {"CLAUDE_CODE_USE_BEDROCK":"1", "AWS_REGION":"eu-west-1", "ANTHROPIC_MODEL":"eu.anthropic.example"}
+	}`)
+	for _, key := range []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "AWS_REGION", "ANTHROPIC_MODEL"} {
+		t.Setenv(key, "")
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("CLAUDE_CONFIG_DIR", config)
+	cli := filepath.Join(t.TempDir(), "claude")
+	writeFixture(t, cli, `#!/bin/sh
+set -eu
+test "$CLAUDE_CODE_USE_BEDROCK" = 1
+test "$AWS_REGION" = eu-west-1
+test "$ANTHROPIC_MODEL" = eu.anthropic.example
+case "$*" in *--restricted*) ;; *) exit 1 ;; esac
+case "$(cat)" in
+    *'Ask Bedrock'*) printf '%s\n' '{"type":"result","subtype":"success","structured_output":{"questions":["What should change?"]}}' ;;
+    *'Run with Bedrock'*) printf '%s\n' '{"type":"result","subtype":"success","result":"Bedrock task completed."}' ;;
+    *'Expired credentials'*)
+        printf '%s\n' '{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["ExpiredTokenException (403)"]}'
+        exit 1
+        ;;
+    *) exit 1 ;;
+esac
+`)
+	if err := os.Chmod(cli, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TRAMA_CLAUDE_PATH", cli)
+	handler := New("test-token", t.TempDir())
+	t.Cleanup(handler.Close)
+	project := responseAs[projectResponse](t, goalRequest(t, handler, "POST", "/v1/projects/open", http.StatusOK, map[string]string{"path": root}))
+	path := "/v1/projects/" + project.ID
+	questions := responseAs[[]string](t, goalRequest(t, handler, "POST", path+"/brainstorm", http.StatusOK,
+		map[string]string{"prompt": "Ask Bedrock", "agentId": "claude"}))
+	if len(questions) != 1 || questions[0] != "What should change?" {
+		t.Fatalf("unexpected Bedrock questions: %q", questions)
+	}
+	failed := goalRequest(t, handler, "POST", path+"/brainstorm", http.StatusBadGateway,
+		map[string]string{"prompt": "Expired credentials", "agentId": "claude"}).Body.String()
+	if !strings.Contains(failed, "aws sso login") || strings.Contains(failed, "claude auth login") {
+		t.Fatalf("unexpected Bedrock error: %s", failed)
+	}
+	task := responseAs[goal.Info](t, goalRequest(t, handler, "POST", "/v1/goals", http.StatusCreated,
+		map[string]string{"projectId": project.ID, "prompt": "Run with Bedrock", "agentId": "claude"}))
+	finished := waitForTask(t, handler, path+"/tasks/"+task.ID, func(info goal.Info) bool { return info.State == "review" })
+	if finished.Outcome != "completed" || finished.Summary != "Bedrock task completed." {
+		t.Fatalf("unexpected Bedrock task result: %+v", finished)
+	}
+}

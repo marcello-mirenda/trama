@@ -62,6 +62,14 @@ func claudeSkills(files []string) []Skill {
 	return skills
 }
 
+func (runner claudeRunner) command(ctx context.Context, directory string, args ...string) (*exec.Cmd, bool) {
+	cmd := localCommand(ctx, runner.executable, args...)
+	cmd.Dir = directory
+	env, bedrock := claudeBedrockEnvironment(cmd.Environ())
+	cmd.Env = append(env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
+	return cmd, bedrock
+}
+
 func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, emit func(ActivityUpdate)) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, taskRuntime)
 	defer cancel()
@@ -74,14 +82,13 @@ func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, em
 	if err != nil {
 		return "", err
 	}
-	cmd := localCommand(ctx, runner.executable,
+	cmd, bedrock := runner.command(ctx, directory,
 		"-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
 		"--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
 		"--settings", settings,
 		"--tools", "Read,Glob,Grep,Edit,Write,Bash,Agent,TaskOutput,TaskStop",
 		"--allowedTools", "Edit(./**),Write(./**),Agent", "--disallowedTools", "mcp__*")
-	cmd.Dir = directory
-	cmd.Env = append(cmd.Environ(), "TMPDIR="+scratch, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
+	cmd.Env = append(cmd.Env, "TMPDIR="+scratch)
 	instructions := taskInstructions + " Follow relevant project guidance in CLAUDE.md or AGENTS.md if present."
 	if runner.skillPath != "" {
 		instructions += "\nRead and follow " + runner.skillPath + " in this worktree to complete the objective."
@@ -106,7 +113,7 @@ func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, em
 		return "", runnerFailure("Claude Code reached the run time limit.")
 	}
 	if readErr != nil || waitErr != nil || !stream.completed {
-		return "", claudeError(stream.diagnostic+"\n"+stderr.buffer.String(), "Claude Code encountered an error. Review the diff for changes made so far.")
+		return "", claudeError(stream.diagnostic+"\n"+stderr.buffer.String(), bedrock, "Claude Code encountered an error. Review the diff for changes made so far.")
 	}
 	if stream.finalMessage == "" {
 		return "Claude Code finished. Review the diff and test results.", nil
@@ -134,10 +141,28 @@ func (runner claudeRunner) settings(directory, scratch string) (string, error) {
 	return string(settings), err
 }
 
-func claudeError(diagnostic string, fallback runnerFailure) error {
+func claudeError(diagnostic string, bedrock bool, fallback runnerFailure) error {
 	message := strings.ToLower(diagnostic)
+	authError := strings.Contains(message, "not logged in") || strings.Contains(message, "invalid api key") ||
+		strings.Contains(message, "unauthorized") || strings.Contains(message, "authentication_failed") ||
+		strings.Contains(message, "401")
+	if bedrock {
+		const credentialsError runnerFailure = "Claude Code could not authenticate to Amazon Bedrock. Check the configured AWS credentials. For an SSO profile, run `aws sso login --profile <profile>`."
+		switch {
+		case strings.Contains(message, "credential"), strings.Contains(message, "expiredtoken"),
+			strings.Contains(message, "expired token"), strings.Contains(message, "security token"),
+			strings.Contains(message, "sso token"), strings.Contains(message, "unrecognizedclient"),
+			strings.Contains(message, "invalidsignature"):
+			return credentialsError
+		case strings.Contains(message, "accessdenied"), strings.Contains(message, "access denied"),
+			strings.Contains(message, "not authorized to perform"), strings.Contains(message, "403"):
+			return runnerFailure("Amazon Bedrock denied access. Check the AWS role's permissions, region and model access.")
+		case authError:
+			return credentialsError
+		}
+	}
 	switch {
-	case strings.Contains(message, "not logged in"), strings.Contains(message, "invalid api key"), strings.Contains(message, "unauthorized"), strings.Contains(message, "authentication_failed"), strings.Contains(message, "401"):
+	case authError:
 		return runnerFailure("Sign in by running `claude auth login`, then try again.")
 	case strings.Contains(message, "rate limit"), strings.Contains(message, "rate_limit"), strings.Contains(message, "usage limit"), strings.Contains(message, "429"):
 		return runnerFailure("Claude Code reached a usage limit. Try again when usage is available.")
