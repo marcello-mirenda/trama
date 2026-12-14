@@ -15,6 +15,8 @@ Choose **Open Project** (⌘O) and select a folder inside a local Git repository
 5. In **Preview**, choose **Prepare preview**, then **Launch app** or **Open in browser** when available. Trama detects the preview recipe from the reviewed revision and prepares it in a fresh copy of those files. Only build trusted projects because the displayed command can execute project code.
 6. Choose **Accept to branch** to commit the reviewed changes onto a local `trama/<id>` branch using your Git name and email. Choose **Discard proposal** to remove the temporary checkout and its changes. Both actions delete the preview, as do rebuilding, requesting changes and quitting Trama.
 
+To clarify the objective before work begins, enable **Brainstorm** in **New task** and choose **Generate questions**. Codex or Claude Code can ask up to five questions. Answer the ones that help, then choose **Start task**. Trama passes your answers to the agent and keeps them in the task history. Demo shows a sample question.
+
 Trama recognizes a root static site with `index.html`, npm projects with a lockfile and a build script producing a site in `dist/`, `build/` or `out/`, and `scripts/build-app.sh` producing a macOS app in `build/`. Web previews use a temporary loopback address. App previews launch in a separate instance. Quit a launched app before replacing its build.
 
 The **Tasks** page keeps a history of each objective, its summary, affected files, activity, and the latest test result when available. Choose **Review Go Changes** with **Codex** to add two review passes to a Go task, or select a committed project skill with **Claude Code**. [Skills and subagents](skills.md)
