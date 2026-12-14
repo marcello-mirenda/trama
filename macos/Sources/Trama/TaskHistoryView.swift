@@ -11,11 +11,11 @@ struct TaskHistoryView: View {
                 Text("Project tasks").font(.title2.weight(.semibold))
                 Spacer()
                 Button(workspace.goal?.state.isOpen == true ? "Open task" : "New task", action: openGoal)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(TramaButtonStyle.primary)
                     .disabled(workspace.busy)
             }
             .padding(18)
-            Divider()
+            TramaDivider()
 
             if workspace.tasks.isEmpty {
                 ContentUnavailableView("No tasks", systemImage: "list.bullet.rectangle")
@@ -26,7 +26,9 @@ struct TaskHistoryView: View {
                         TaskRow(task: task).tag(task.id)
                     }
                     .listStyle(.inset)
-                    .frame(minWidth: 165, idealWidth: 235, maxWidth: 310)
+                    .scrollContentBackground(.hidden)
+                    .frame(minWidth: 165, idealWidth: 235, maxWidth: 310, maxHeight: .infinity)
+                    .background(TramaTheme.sidebar)
 
                     if let task = workspace.tasks.first(where: { $0.id == selection }) {
                         TaskDetailPane(workspace: workspace, task: task, openGoal: openGoal).id(task.id)
@@ -38,6 +40,7 @@ struct TaskHistoryView: View {
                 }
             }
         }
+        .background(TramaTheme.canvas)
         .onChange(of: workspace.tasks.map(\.id), initial: true) {
             if !workspace.tasks.contains(where: { $0.id == selection }) { selection = workspace.tasks.first?.id }
         }
@@ -52,7 +55,7 @@ struct TaskRow: View {
             Text(task.prompt).font(.callout.weight(.medium)).lineLimit(2)
             Text(task.date, format: .dateTime.day().month(.abbreviated).hour().minute())
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(TramaTheme.muted)
             HStack(spacing: 8) {
                 Label(task.state.label, systemImage: task.state.icon)
                 if let verification = task.verification {
@@ -60,7 +63,7 @@ struct TaskRow: View {
                 }
             }
             .font(.caption2)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(TramaTheme.muted)
             .lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,6 +90,7 @@ private struct TaskDetailPane: View {
             VStack(alignment: .leading, spacing: 16) {
                 if task.state.isOpen {
                     Button(task.state == .running ? "View activity" : "Open review", systemImage: task.state.icon, action: openGoal)
+                        .buttonStyle(TramaButtonStyle.secondary)
                         .disabled(workspace.busy)
                 }
                 TaskDetails(task: current)
@@ -98,7 +102,7 @@ private struct TaskDetailPane: View {
                     .projectCard()
                 }
                 if let error {
-                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(TramaTheme.warning)
                 }
             }
             .padding(20)
@@ -130,7 +134,7 @@ struct TaskDetails: View {
                 Text(task.agentName)
             }
             .font(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(TramaTheme.muted)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Objective").font(.headline)
@@ -141,7 +145,7 @@ struct TaskDetails: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Result").font(.headline)
                 Text(task.summary)
-                    .foregroundStyle(task.outcome == "failed" ? Color.red : Color.primary)
+                    .foregroundStyle(task.outcome == "failed" ? TramaTheme.failure : TramaTheme.text)
                     .textSelection(.enabled)
                 if let commit = task.commit {
                     Label(commit, systemImage: task.state.icon)
@@ -155,15 +159,15 @@ struct TaskDetails: View {
                         .font(.caption.monospaced()).textSelection(.enabled)
                 }
                 if let warning = task.warning {
-                    Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(.secondary)
+                    Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(TramaTheme.warning)
                 }
                 if let files = task.files, !files.isEmpty {
-                    Divider()
+                    TramaDivider()
                     ForEach(files) { file in
                         HStack(alignment: .firstTextBaseline) {
                             Text(file.path).font(.callout.monospaced())
                             Spacer(minLength: 10)
-                            Text(file.statusLabel).font(.caption).foregroundStyle(.secondary)
+                            Text(file.statusLabel).font(.caption).foregroundStyle(TramaTheme.muted)
                         }
                     }
                 }
@@ -188,7 +192,7 @@ struct VerificationDetails: View {
             if let verification {
                 HStack {
                     Label(verification.status.label, systemImage: verification.status == .passed ? "checkmark.circle" : "exclamationmark.circle")
-                        .foregroundStyle(verification.status == .passed ? Color.green : Color.red)
+                        .foregroundStyle(verification.status == .passed ? TramaTheme.success : TramaTheme.failure)
                     if let code = verification.exitCode { Text("Exit code \(code)") }
                     Spacer(minLength: 8)
                     Text(verification.date, format: .dateTime.day().month(.abbreviated).hour().minute())
@@ -196,7 +200,7 @@ struct VerificationDetails: View {
                 .font(.caption)
                 if let revision, revision != verification.revision {
                     Label("This result is for a previous diff.", systemImage: "arrow.clockwise")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout).foregroundStyle(TramaTheme.muted)
                 }
                 Text(verification.command).font(.callout.monospaced()).textSelection(.enabled)
                 if let output = verification.output, !output.isEmpty {
@@ -205,13 +209,13 @@ struct VerificationDetails: View {
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
-                        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
+                        .background(TramaTheme.editor, in: RoundedRectangle(cornerRadius: 6))
                 }
                 if verification.truncated == true {
-                    Text("Log limited to 64 KiB").font(.caption).foregroundStyle(.secondary)
+                    Text("Log limited to 64 KiB").font(.caption).foregroundStyle(TramaTheme.muted)
                 }
             } else {
-                Text("Not run").foregroundStyle(.secondary)
+                Text("Not run").foregroundStyle(TramaTheme.muted)
             }
         }
     }

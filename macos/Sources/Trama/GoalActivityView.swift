@@ -18,7 +18,8 @@ struct GoalActivityView: View {
                 .onChange(of: events, initial: true) {
                     if followsLatest { reader.scrollTo("activity-end", anchor: .bottom) }
                 }
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                .background(TramaTheme.editor, in: RoundedRectangle(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).strokeBorder(TramaTheme.border) }
             }
         }
     }
@@ -81,11 +82,11 @@ private struct RoutineCommands: View {
                     Text("\(running) running").font(.caption)
                 }
             }
-            .foregroundStyle(.secondary)
+            .foregroundStyle(TramaTheme.muted)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 7))
+        .background(TramaTheme.raised, in: RoundedRectangle(cornerRadius: 7))
     }
 }
 
@@ -96,26 +97,26 @@ private struct ActivityLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: event.icon)
                 .frame(width: 17)
-                .foregroundStyle(event.failed ? Color.red : Color.secondary)
+                .foregroundStyle(event.failed ? TramaTheme.failure : TramaTheme.muted)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.message)
                     .fontWeight(event.kind == "check" || event.failed ? .medium : .regular)
                     .textSelection(.enabled)
                 if let detail = event.detail {
-                    Text(detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(detail).font(.caption).foregroundStyle(TramaTheme.muted).textSelection(.enabled)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let state = event.state {
                 Text(outcome(for: state))
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(event.failed ? Color.red : state == .succeeded ? Color.green : Color.secondary)
+                    .foregroundStyle(event.failed ? TramaTheme.failure : state == .succeeded ? TramaTheme.success : TramaTheme.muted)
                     .fixedSize()
             }
             Text(event.date, format: .dateTime.hour().minute().second())
                 .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+                .foregroundStyle(TramaTheme.muted)
                 .fixedSize()
         }
         .font(.callout)

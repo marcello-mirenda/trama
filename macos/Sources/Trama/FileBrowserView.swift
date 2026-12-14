@@ -15,7 +15,7 @@ struct FileBrowserView: View {
                 }
             }
             .frame(minWidth: 305, maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(TramaTheme.editor)
         }
         .onChange(of: workspace.openPath, initial: true) { expandSelectedFile() }
     }
@@ -30,13 +30,13 @@ struct FileBrowserView: View {
                 if let count = workspace.project?.files.count, count > 0 {
                     Text(count.formatted())
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(TramaTheme.muted)
                         .accessibilityLabel(count == 1 ? "1 file" : "\(count) files")
                 }
             }
             .padding(.horizontal, 12)
             .frame(height: 52)
-            Divider()
+            TramaDivider()
 
             if workspace.files.isEmpty {
                 ContentUnavailableView("No files", systemImage: "doc")
@@ -53,7 +53,7 @@ struct FileBrowserView: View {
                 .accessibilityLabel("File tree")
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(TramaTheme.sidebar)
     }
 
     private func editor(path: String) -> some View {
@@ -63,7 +63,7 @@ struct FileBrowserView: View {
         return VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "doc.text")
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(TramaTheme.accent)
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: name)
@@ -73,7 +73,7 @@ struct FileBrowserView: View {
                     if let folder {
                         Text(verbatim: folder)
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(TramaTheme.muted)
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
@@ -83,8 +83,8 @@ struct FileBrowserView: View {
 
                 if workspace.hasChanges {
                     HStack(spacing: 4) {
-                        Circle().fill(.orange).frame(width: 6, height: 6).accessibilityHidden(true)
-                        Text("Unsaved").font(.caption).foregroundStyle(.secondary)
+                        Circle().fill(TramaTheme.warning).frame(width: 6, height: 6).accessibilityHidden(true)
+                        Text("Unsaved").font(.caption).foregroundStyle(TramaTheme.warning)
                     }
                     .fixedSize()
                 }
@@ -95,8 +95,8 @@ struct FileBrowserView: View {
             }
             .padding(.horizontal, 14)
             .frame(height: 52)
-            .background(Color(nsColor: .controlBackgroundColor))
-            Divider()
+            .background(TramaTheme.panel)
+            TramaDivider()
 
             CodeEditor(text: $workspace.text, path: path, isEditable: !workspace.busy)
                 .id(path)
@@ -128,15 +128,15 @@ private struct FileTreeItem: View {
                         FileTreeItem(node: child, openPath: openPath, busy: busy, expanded: $expanded, open: open)
                     }
                 } label: {
-                    rowLabel(icon: "folder", iconColor: .accentColor)
+                    rowLabel(icon: "folder", iconColor: TramaTheme.accent)
                 }
             } else {
                 Button { open(node.path) } label: {
-                    rowLabel(icon: "doc.text", iconColor: node.path == openPath ? .accentColor : .secondary)
+                    rowLabel(icon: "doc.text", iconColor: node.path == openPath ? TramaTheme.accent : TramaTheme.muted)
                         .padding(.horizontal, 4)
                         .background {
                             if node.path == openPath {
-                                RoundedRectangle(cornerRadius: 5).fill(Color.accentColor.opacity(0.14))
+                                RoundedRectangle(cornerRadius: 5).fill(TramaTheme.selection)
                             }
                         }
                         .contentShape(Rectangle())

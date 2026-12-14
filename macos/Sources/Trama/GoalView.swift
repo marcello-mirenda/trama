@@ -25,13 +25,14 @@ struct GoalView: View {
                 Spacer()
                 if workspace.busy { ProgressView().controlSize(.small) }
                 Button("Close") { dismiss() }
+                    .buttonStyle(TramaButtonStyle.secondary)
                     .keyboardShortcut(.cancelAction)
                     .disabled(workspace.busy)
             }
 
             if let error = workspace.goalError {
                 Label(error, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(TramaTheme.failure)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let goal = workspace.goal {
@@ -46,6 +47,7 @@ struct GoalView: View {
         }
         .padding(22)
         .frame(minWidth: 680, idealWidth: 760, minHeight: 440, idealHeight: 530)
+        .background(TramaTheme.canvas)
         .interactiveDismissDisabled(workspace.busy)
         .task(id: workspace.goal?.id) {
             if workspace.goal == nil { await workspace.loadAgents() }
@@ -88,24 +90,26 @@ struct GoalView: View {
                 .font(.headline)
             TextEditor(text: $prompt)
                 .font(.body)
-                .padding(6)
-                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary) }
+                .scrollContentBackground(.hidden)
+                .padding(8)
+                .background(TramaTheme.editor, in: RoundedRectangle(cornerRadius: 8))
+                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(TramaTheme.border) }
                 .accessibilityLabel("Task objective")
                 .disabled(workspace.busy)
             Text(agentHelp)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(TramaTheme.muted)
             if workspace.hasChanges {
                 Text("Save or discard the current file edits before starting the task.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TramaTheme.muted)
             }
             if prompt.utf8.count > 4096 {
                 Text("The objective must fit in 4,096 bytes.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TramaTheme.muted)
             }
             HStack {
                 Spacer()
                 Button("Start task") { workspace.startGoal(prompt: prompt, agent: agentID) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(TramaButtonStyle.primary)
                     .disabled(workspace.busy || workspace.hasChanges || selectedAgent?.available != true ||
                               prompt.utf8.count > 4096 || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -124,11 +128,12 @@ struct GoalView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(goal.prompt).font(.headline).lineLimit(4).textSelection(.enabled)
             Label("\(goal.agentName) · \(goal.branch)", systemImage: "arrow.triangle.branch")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(TramaTheme.muted)
             GoalActivityView(events: goal.activity ?? [], followsLatest: true)
             HStack {
                 if workspace.goalError != nil {
                     Button("Refresh activity") { workspace.reloadActivity() }
+                        .buttonStyle(TramaButtonStyle.secondary)
                 }
                 Spacer()
                 Button(goal.stopRequested == true ? "Stopping…" : "Stop", role: .destructive) {
@@ -174,6 +179,7 @@ struct GoalView: View {
 
             HStack {
                 Button("Refresh diff", systemImage: "arrow.clockwise") { workspace.refreshProposal() }
+                    .buttonStyle(TramaButtonStyle.secondary)
                     .disabled(workspace.busy)
                 Spacer()
                 Button("Discard proposal", role: .destructive) { confirmDiscard = true }
@@ -186,7 +192,7 @@ struct GoalView: View {
                         workspace.acceptProposal()
                     }
                 }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(TramaButtonStyle.primary)
                     .disabled(workspace.busy || workspace.proposal?.files.isEmpty != false)
             }
         }
@@ -202,6 +208,7 @@ struct GoalView: View {
                     .disabled(workspace.busy)
                     .accessibilityLabel("Test command")
                 Button(workspace.verifying ? "Running tests…" : "Run tests") { workspace.verifyProposal(command: command) }
+                    .buttonStyle(TramaButtonStyle.secondary)
                     .disabled(workspace.busy || workspace.proposal == nil ||
                               command.utf8.count > 4096 || command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -219,10 +226,11 @@ struct GoalView: View {
                 Text("\(branch) → \(goal.branch)")
                     .font(.caption.monospaced()).textSelection(.enabled)
                 if let commit = goal.commit { Text(commit).font(.caption.monospaced()).textSelection(.enabled) }
-                Button("Show branch in repository") { dismiss() }.buttonStyle(.borderedProminent)
+                Button("Show branch in repository") { dismiss() }.buttonStyle(TramaButtonStyle.primary)
             } else if let commit = goal.mergeCommit ?? goal.commit {
                 Label("Proposal merged into \(goal.branch)", systemImage: "checkmark.circle")
                     .font(.headline)
+                    .foregroundStyle(TramaTheme.success)
                 Text(commit)
                     .font(.caption.monospaced())
                     .textSelection(.enabled)
@@ -232,12 +240,14 @@ struct GoalView: View {
             }
             if let warning = goal.warning {
                 Label(warning, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(TramaTheme.warning)
             }
             Spacer()
             Button("New task") {
                 prompt = ""
                 workspace.newGoal()
             }
+            .buttonStyle(TramaButtonStyle.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

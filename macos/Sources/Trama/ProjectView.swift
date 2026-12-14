@@ -35,21 +35,29 @@ struct ProjectView: View {
         NavigationSplitView {
             List(Page.allCases, selection: $page) { item in
                 HStack {
-                    Label(item.label, systemImage: item.icon)
+                    Label {
+                        Text(item.label)
+                    } icon: {
+                        Image(systemName: item.icon)
+                            .foregroundStyle(page == item ? TramaTheme.accent : TramaTheme.muted)
+                    }
                     Spacer(minLength: 4)
                     if item == .tasks, !workspace.tasks.isEmpty {
                         Text(workspace.tasks.count.formatted())
                             .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(TramaTheme.muted)
                     }
                     if item == .repository, workspace.hasChanges {
                         Image(systemName: "circle.fill").font(.system(size: 6))
+                            .foregroundStyle(TramaTheme.warning)
                             .accessibilityLabel("Unsaved changes")
                     }
                 }
                 .tag(item)
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
+            .background(TramaTheme.sidebar)
             .disabled(workspace.project == nil)
             .navigationTitle("Trama")
             .navigationSplitViewColumnWidth(min: 155, ideal: 185, max: 220)
@@ -74,8 +82,11 @@ struct ProjectView: View {
                     Text("Explore the project and track objectives, results, and tests.")
                 } actions: {
                     Button("Choose folder") { workspace.request(.chooseProject) }
+                        .buttonStyle(TramaButtonStyle.primary)
                         .disabled(workspace.busy)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(TramaTheme.canvas)
             }
         }
         .navigationTitle(workspace.project.map { URL(fileURLWithPath: $0.root).lastPathComponent } ?? "Trama")

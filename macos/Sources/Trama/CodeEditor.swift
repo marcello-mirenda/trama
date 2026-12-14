@@ -9,7 +9,7 @@ struct CodeEditor: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
         scroll.borderType = .noBorder
-        scroll.backgroundColor = .textBackgroundColor
+        scroll.backgroundColor = TramaTheme.editorBackground
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
@@ -25,8 +25,13 @@ struct CodeEditor: NSViewRepresentable {
         editor.isAutomaticSpellingCorrectionEnabled = false
         editor.isContinuousSpellCheckingEnabled = false
         editor.isAutomaticTextCompletionEnabled = false
-        editor.backgroundColor = .textBackgroundColor
-        editor.textColor = .textColor
+        editor.backgroundColor = TramaTheme.editorBackground
+        editor.textColor = TramaTheme.editorInk
+        editor.insertionPointColor = TramaTheme.accentInk
+        editor.selectedTextAttributes = [
+            .backgroundColor: TramaTheme.accentInk.withAlphaComponent(0.28),
+            .foregroundColor: TramaTheme.editorInk
+        ]
         editor.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
         editor.textContainerInset = NSSize(width: 14, height: 12)
         editor.textContainer?.lineFragmentPadding = 0

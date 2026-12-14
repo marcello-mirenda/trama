@@ -10,6 +10,9 @@ struct TramaApp: App {
         Window("Trama", id: "workspace") {
             ProjectView(workspace: workspace)
                 .environment(\.locale, Locale(identifier: "en"))
+                .preferredColorScheme(.dark)
+                .foregroundStyle(TramaTheme.text)
+                .tint(TramaTheme.accent)
                 .frame(minWidth: 740, minHeight: 470)
                 .onAppear { delegate.workspace = workspace }
         }

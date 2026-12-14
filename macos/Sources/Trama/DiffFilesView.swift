@@ -27,7 +27,7 @@ struct DiffFilesView: View {
             List(files, selection: $selectedPath) { file in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(file.path).lineLimit(1).truncationMode(.middle).help(file.path)
-                    Text(file.statusLabel).font(.caption).foregroundStyle(.secondary)
+                    Text(file.statusLabel).font(.caption).foregroundStyle(TramaTheme.muted)
                 }
                 .tag(file.path)
             }
@@ -37,7 +37,8 @@ struct DiffFilesView: View {
             patch.frame(minWidth: 290, maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(minHeight: 200)
-        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary) }
+        .background(TramaTheme.panel)
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(TramaTheme.border) }
     }
 
     private var inline: some View {
@@ -45,13 +46,13 @@ struct DiffFilesView: View {
             HStack(spacing: 10) {
                 Text(files.count == 1 ? "1 file changed" : "\(files.count) files changed")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(TramaTheme.muted)
                     .fixedSize()
                 if files.count == 1, let file = files.first {
                     Text(file.path)
                         .font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).help(file.path)
                     Spacer(minLength: 0)
-                    Text(file.statusLabel).font(.caption).foregroundStyle(.secondary)
+                    Text(file.statusLabel).font(.caption).foregroundStyle(TramaTheme.muted)
                 } else {
                     Picker("Changed file", selection: $selectedPath) {
                         ForEach(files) { file in
@@ -66,8 +67,8 @@ struct DiffFilesView: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(Color(nsColor: .controlBackgroundColor))
-            Divider()
+            .background(TramaTheme.sidebar)
+            TramaDivider()
             patch
         }
     }
@@ -86,7 +87,7 @@ struct DiffFilesView: View {
             }
             .accessibilityLabel("Diff for \(file.path)")
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Color(nsColor: .textBackgroundColor))
+            .background(TramaTheme.editor)
             .id(file.path)
         } else {
             ContentUnavailableView("No files changed", systemImage: "doc.text")
@@ -118,11 +119,11 @@ private struct DiffPatchText: View {
             let color: NSColor?
             if line.hasPrefix("@@") {
                 inHunk = true
-                color = .systemTeal
+                color = TramaTheme.accentInk
             } else if inHunk && line.hasPrefix("+") {
-                color = .systemGreen
+                color = TramaTheme.additionInk
             } else if inHunk && line.hasPrefix("-") {
-                color = .systemRed
+                color = TramaTheme.removalInk
             } else {
                 color = nil
             }

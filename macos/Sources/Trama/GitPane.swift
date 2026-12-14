@@ -27,7 +27,7 @@ struct GitPane: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Divider()
+            TramaDivider()
             if showsProjectFiles {
                 FileBrowserView(workspace: workspace)
             } else {
@@ -37,6 +37,7 @@ struct GitPane: View {
                 }
             }
         }
+        .background(TramaTheme.canvas)
         .onChange(of: branches.map(\.id), initial: true) {
             if !branches.contains(where: { $0.id == selectedBranch }) {
                 selectedBranch = (branches.first { $0.status != .merged } ?? branches.first)?.id
@@ -58,13 +59,16 @@ struct GitPane: View {
             HStack(spacing: 12) {
                 if showsProjectFiles {
                     Button("Back to Repository", systemImage: "chevron.left") { showsProjectFiles = false }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(TramaButtonStyle.secondary)
+                        .help("Back to Repository")
                 }
                 Text(showsProjectFiles ? "Project Files" : "Repository")
                     .font(.title2.weight(.semibold)).lineLimit(1)
                 Spacer(minLength: 4)
                 if !showsProjectFiles {
                     Label(project.branch == "(detached)" ? "Detached HEAD" : project.branch, systemImage: "arrow.triangle.branch")
-                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.callout).foregroundStyle(TramaTheme.accent).lineLimit(1)
                         .truncationMode(.middle).help(project.branch)
                     Button {
                         showsProjectFiles = true
@@ -72,21 +76,22 @@ struct GitPane: View {
                         HStack(spacing: 5) {
                             Label("Project Files", systemImage: "folder")
                             if workspace.hasChanges {
-                                Circle().fill(.orange).frame(width: 6, height: 6)
+                                Circle().fill(TramaTheme.warning).frame(width: 6, height: 6)
                                     .accessibilityLabel("Unsaved changes")
                             }
                         }
                     }
+                    .buttonStyle(TramaButtonStyle.secondary)
                     .fixedSize()
                 }
             }
             if !showsProjectFiles, let message = workspace.gitMessage {
-                Label(message, systemImage: "checkmark.circle").font(.caption).foregroundStyle(.secondary)
+                Label(message, systemImage: "checkmark.circle").font(.caption).foregroundStyle(TramaTheme.success)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(TramaTheme.canvas)
     }
 
     private var revisions: some View {
@@ -98,11 +103,11 @@ struct GitPane: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .padding(10)
-            Divider()
+            TramaDivider()
             if tab == .branches { branchList }
             else { commitList }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(TramaTheme.panel)
     }
 
     @ViewBuilder private var branchList: some View {
@@ -116,12 +121,15 @@ struct GitPane: View {
                     Text(title(for: branch)).font(.callout.weight(.medium)).lineLimit(2)
                     Text(branch.branch).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle).help(branch.branch)
                     Label(branch.status.label, systemImage: branch.status == .merged ? "checkmark.circle" : "arrow.triangle.branch")
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.caption)
+                        .foregroundStyle(branch.status == .merged ? TramaTheme.success : TramaTheme.muted)
+                        .lineLimit(1)
                 }
                 .padding(.vertical, 5)
                 .tag(branch.id)
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .accessibilityLabel("Task branches")
         }
     }
@@ -139,12 +147,13 @@ struct GitPane: View {
                         Text(commit.hash.prefix(8)).monospaced().fixedSize()
                         Text(commit.author).lineLimit(1)
                     }
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(TramaTheme.muted)
                 }
                 .padding(.vertical, 5)
                 .tag(commit.hash)
             }
             .listStyle(.plain)
+            .scrollContentBackground(.hidden)
             .accessibilityLabel("Current branch commits")
         }
     }
@@ -156,13 +165,14 @@ struct GitPane: View {
                 case let .branch(branch): branchHeader(branch)
                 case let .commit(commit): commitHeader(commit)
                 }
-                Divider()
+                TramaDivider()
                 GitDiffPreview(workspace: workspace, projectID: project.id, selection: selection)
                     .id(selection.id)
             }
         } else {
             emptyPreview
-                .background(Color(nsColor: .textBackgroundColor))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(TramaTheme.editor)
         }
     }
 
@@ -173,7 +183,10 @@ struct GitPane: View {
             } description: {
                 if project.proposals != nil { Text("Branches appear here as you accept task proposals.") }
             } actions: {
-                if !commits.isEmpty { Button("Show commits") { tab = .commits } }
+                if !commits.isEmpty {
+                    Button("Show commits") { tab = .commits }
+                        .buttonStyle(TramaButtonStyle.secondary)
+                }
             }
         } else if tab == .commits && commits.isEmpty {
             ContentUnavailableView("No commits to display", systemImage: "clock")
@@ -188,16 +201,17 @@ struct GitPane: View {
                 VStack(alignment: .leading, spacing: 5) {
                     Text(title(for: branch)).font(.headline).lineLimit(2)
                     Text("\(branch.branch) → \(branch.target)")
-                        .font(.caption.monospaced()).foregroundStyle(.secondary)
+                        .font(.caption.monospaced()).foregroundStyle(TramaTheme.muted)
                         .lineLimit(1).truncationMode(.middle).help("\(branch.branch) → \(branch.target)")
                 }
                 Spacer(minLength: 0)
                 if branch.status == .missing {
                     Button("Restore") { workspace.restoreBranch(branch) }
+                        .buttonStyle(TramaButtonStyle.secondary)
                         .disabled(workspace.busy)
                 } else if branch.status != .merged {
                     Button("Merge") { mergeBranch = branch }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(TramaButtonStyle.primary)
                         .disabled(branch.status != .ready || workspace.busy || workspace.hasChanges || project.dirty)
                 }
                 Menu {
@@ -209,11 +223,11 @@ struct GitPane: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
             }
-            Text(branchStatus(branch)).font(.caption).foregroundStyle(.secondary)
+            Text(branchStatus(branch)).font(.caption).foregroundStyle(TramaTheme.muted)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(TramaTheme.panel)
     }
 
     private func commitHeader(_ commit: GitCommit) -> some View {
@@ -227,7 +241,7 @@ struct GitPane: View {
                         Text(date, format: .dateTime.day().month().hour().minute()).lineLimit(1)
                     }
                 }
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.caption).foregroundStyle(TramaTheme.muted)
             }
             Spacer(minLength: 0)
             Button("Copy hash", systemImage: "doc.on.doc") { copy(commit.hash) }
@@ -235,7 +249,7 @@ struct GitPane: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(TramaTheme.panel)
     }
 
     private var showMerge: Binding<Bool> {
@@ -257,7 +271,7 @@ struct GitPane: View {
     private func emptyList(_ message: String) -> some View {
         Text(message)
             .font(.callout)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(TramaTheme.muted)
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -308,7 +322,7 @@ private struct GitDiffPreview: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(nsColor: .textBackgroundColor))
+        .background(TramaTheme.editor)
         .task(id: attempt) {
             error = nil
             do {
