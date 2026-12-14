@@ -9,6 +9,11 @@ struct GoalView: View {
     @State private var command = ""
     @State private var agentID = "codex"
     @State private var skillID: String?
+    @State private var brainstorm = false
+    @State private var preparingBrainstorm = false
+    @State private var brainstormQuestions: [String]?
+    @State private var brainstormAnswers: [String: String] = [:]
+    @State private var brainstormError: String?
     @State private var tab: Tab = .summary
     @State private var showsLocalChanges = false
 
@@ -43,6 +48,8 @@ struct GoalView: View {
                 case .review: review(goal)
                 default: result(goal)
                 }
+            } else if preparingBrainstorm || brainstormQuestions != nil {
+                brainstormForm
             } else {
                 form
             }
@@ -58,13 +65,20 @@ struct GoalView: View {
             }
             if workspace.goal?.state == .review && workspace.proposal == nil { workspace.refreshProposal() }
         }
+        .task(id: preparingBrainstorm) {
+            if preparingBrainstorm { await loadBrainstormQuestions() }
+        }
         .onChange(of: workspace.goal?.state) {
             if workspace.goal?.state == .review && workspace.proposal == nil { workspace.refreshProposal() }
         }
         .onChange(of: availableSkills) {
             if selectedSkill == nil { skillID = nil }
         }
-        .onChange(of: agentID) { skillID = nil }
+        .onChange(of: agentID) {
+            skillID = nil
+            brainstormError = nil
+        }
+        .onChange(of: brainstorm) { brainstormError = nil }
         .onChange(of: workspace.goal?.id, initial: true) {
             tab = .summary
             if workspace.goal == nil { skillID = nil }
@@ -116,6 +130,20 @@ struct GoalView: View {
                 .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(TramaTheme.border) }
                 .accessibilityLabel("Task objective")
                 .disabled(workspace.busy)
+            Toggle("Brainstorm", isOn: $brainstorm)
+                .toggleStyle(.checkbox)
+                .disabled(workspace.busy)
+            if brainstorm {
+                Text(agentID == "demo"
+                     ? "Preview the brainstorm flow with a sample question."
+                     : "The agent reviews your objective and can ask up to five questions before starting.")
+                    .foregroundStyle(TramaTheme.muted)
+            }
+            if let brainstormError {
+                Label(brainstormError, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(TramaTheme.failure)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(agentHelp)
                 .foregroundStyle(TramaTheme.muted)
             if workspace.hasChanges {
@@ -135,13 +163,104 @@ struct GoalView: View {
                     .buttonStyle(TramaButtonStyle.secondary)
                     .disabled(workspace.busy)
                 Spacer()
-                Button("Start task") { workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id) }
-                    .buttonStyle(TramaButtonStyle.primary)
-                    .disabled(workspace.busy || workspace.hasChanges || workspace.project?.dirty == true ||
-                              selectedAgent?.available != true ||
-                              prompt.utf8.count > 4096 || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button(brainstorm ? "Generate questions" : "Start task") {
+                    if brainstorm {
+                        brainstormError = nil
+                        preparingBrainstorm = true
+                    } else {
+                        workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id)
+                    }
+                }
+                .buttonStyle(TramaButtonStyle.primary)
+                .disabled(!canStartGoal)
             }
         }
+    }
+
+    private var brainstormForm: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Brainstorm").font(.headline)
+            Text(prompt).lineLimit(3).textSelection(.enabled).foregroundStyle(TramaTheme.muted)
+            if let questions = brainstormQuestions {
+                if questions.isEmpty {
+                    Text("The agent has no questions about this objective.")
+                    Spacer()
+                } else {
+                    Text("Answer any questions that help clarify the objective.")
+                        .foregroundStyle(TramaTheme.muted)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            ForEach(questions, id: \.self) { question in
+                                let answer = Binding(
+                                    get: { brainstormAnswers[question, default: ""] },
+                                    set: { brainstormAnswers[question] = $0 }
+                                )
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(verbatim: question)
+                                    TextField("Answer", text: answer, axis: .vertical)
+                                        .textFieldStyle(.roundedBorder)
+                                        .lineLimit(2...5)
+                                        .accessibilityLabel(Text(verbatim: question))
+                                    if answer.wrappedValue.utf8.count > Clarification.maxAnswerBytes {
+                                        Text("Each answer must fit in 4,096 bytes.")
+                                            .foregroundStyle(TramaTheme.warning)
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.trailing, 8)
+                    }
+                    .disabled(workspace.busy)
+                }
+            } else {
+                ProgressView("Analyzing the objective…").controlSize(.small)
+                Spacer()
+            }
+            HStack {
+                Button("Back to objective") { resetBrainstorm() }
+                    .buttonStyle(TramaButtonStyle.secondary)
+                    .disabled(workspace.busy)
+                Spacer()
+                if let questions = brainstormQuestions {
+                    Button("Start task") {
+                        let context = questions.compactMap { question -> Clarification? in
+                            guard let answer = brainstormAnswers[question]?.trimmingCharacters(in: .whitespacesAndNewlines),
+                                  !answer.isEmpty else { return nil }
+                            return Clarification(question: question, answer: answer)
+                        }
+                        workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id, clarifications: context)
+                    }
+                    .buttonStyle(TramaButtonStyle.primary)
+                    .disabled(!canStartGoal || brainstormAnswers.values.contains { $0.utf8.count > Clarification.maxAnswerBytes })
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func loadBrainstormQuestions() async {
+        do {
+            let questions = try await workspace.brainstorm(prompt: prompt, agent: agentID)
+            guard !Task.isCancelled else { return }
+            brainstormQuestions = questions
+        } catch {
+            guard !Task.isCancelled else { return }
+            brainstormError = error.localizedDescription
+        }
+        preparingBrainstorm = false
+    }
+
+    private func resetBrainstorm() {
+        preparingBrainstorm = false
+        brainstormQuestions = nil
+        brainstormAnswers = [:]
+        brainstormError = nil
+    }
+
+    private var canStartGoal: Bool {
+        !workspace.busy && !workspace.hasChanges && workspace.project?.dirty != true &&
+        selectedAgent?.available == true && prompt.utf8.count <= 4096 &&
+        !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var selectedAgent: AgentOption? { workspace.agents.first { $0.id == agentID } }
@@ -279,6 +398,8 @@ struct GoalView: View {
             Spacer()
             Button("New task") {
                 prompt = ""
+                brainstorm = false
+                resetBrainstorm()
                 workspace.newGoal()
             }
             .buttonStyle(TramaButtonStyle.secondary)

@@ -34,27 +34,28 @@ type Runner interface {
 }
 
 type Info struct {
-	ID             string        `json:"id"`
-	ProjectID      string        `json:"projectId"`
-	AgentID        string        `json:"agentId,omitempty"`
-	SkillID        string        `json:"skillId,omitempty"`
-	Prompt         string        `json:"prompt"`
-	Branch         string        `json:"branch"`
-	BaseCommit     string        `json:"baseCommit"`
-	State          string        `json:"state"`
-	Outcome        string        `json:"outcome"`
-	Summary        string        `json:"summary"`
-	Commit         string        `json:"commit,omitempty"`
-	ProposalBranch string        `json:"proposalBranch,omitempty"`
-	MergeCommit    string        `json:"mergeCommit,omitempty"`
-	Revision       string        `json:"revision,omitempty"`
-	Warning        string        `json:"warning,omitempty"`
-	CreatedAt      int64         `json:"createdAt"`
-	UpdatedAt      int64         `json:"updatedAt"`
-	Files          []File        `json:"files,omitempty"`
-	Verification   *Verification `json:"verification,omitempty"`
-	Activity       []Activity    `json:"activity,omitempty"`
-	StopRequested  bool          `json:"stopRequested,omitempty"`
+	ID             string          `json:"id"`
+	ProjectID      string          `json:"projectId"`
+	AgentID        string          `json:"agentId,omitempty"`
+	SkillID        string          `json:"skillId,omitempty"`
+	Prompt         string          `json:"prompt"`
+	Clarifications []Clarification `json:"clarifications,omitempty"`
+	Branch         string          `json:"branch"`
+	BaseCommit     string          `json:"baseCommit"`
+	State          string          `json:"state"`
+	Outcome        string          `json:"outcome"`
+	Summary        string          `json:"summary"`
+	Commit         string          `json:"commit,omitempty"`
+	ProposalBranch string          `json:"proposalBranch,omitempty"`
+	MergeCommit    string          `json:"mergeCommit,omitempty"`
+	Revision       string          `json:"revision,omitempty"`
+	Warning        string          `json:"warning,omitempty"`
+	CreatedAt      int64           `json:"createdAt"`
+	UpdatedAt      int64           `json:"updatedAt"`
+	Files          []File          `json:"files,omitempty"`
+	Verification   *Verification   `json:"verification,omitempty"`
+	Activity       []Activity      `json:"activity,omitempty"`
+	StopRequested  bool            `json:"stopRequested,omitempty"`
 }
 
 type Agent struct {
@@ -152,10 +153,22 @@ func (s *Service) Agents(ctx context.Context, project *repository.Project) []Age
 	return []Agent{codex, claude, {ID: "demo", Name: "Demo", Available: true}}
 }
 
-func (s *Service) Start(ctx context.Context, project *repository.Project, prompt, agentID, skillID string) (Info, error) {
+func validatePrompt(prompt string) (string, error) {
 	prompt = strings.TrimSpace(prompt)
 	if prompt == "" || len(prompt) > MaxPromptBytes || strings.ContainsRune(prompt, 0) {
-		return Info{}, ErrInvalidPrompt
+		return "", ErrInvalidPrompt
+	}
+	return prompt, nil
+}
+
+func (s *Service) Start(ctx context.Context, project *repository.Project, prompt, agentID, skillID string, clarifications []Clarification) (Info, error) {
+	prompt, err := validatePrompt(prompt)
+	if err != nil {
+		return Info{}, err
+	}
+	clarifications, err = validateClarifications(clarifications)
+	if err != nil {
+		return Info{}, err
 	}
 	if agentID == "" {
 		agentID = "demo"
@@ -230,7 +243,8 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 	}
 	info := Info{
 		ID: id, ProjectID: project.ID(), AgentID: agentID, SkillID: skillID, Prompt: prompt, Branch: worktree.Branch(), BaseCommit: worktree.BaseCommit(),
-		State: running, Outcome: running, Summary: "The agent is preparing the proposal.",
+		Clarifications: clarifications,
+		State:          running, Outcome: running, Summary: "The agent is preparing the proposal.",
 		CreatedAt: started, UpdatedAt: time.Now().UnixMilli(),
 	}
 	s.record(&info)
@@ -253,7 +267,7 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 
 func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 	defer g.stop()
-	summary, err := runner.Run(ctx, g.worktree.Directory(), g.info.Prompt, func(update ActivityUpdate) {
+	summary, err := runner.Run(ctx, g.worktree.Directory(), g.info.implementationPrompt(), func(update ActivityUpdate) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		g.addEvent(update)

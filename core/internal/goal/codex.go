@@ -72,6 +72,14 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		instructions += "\nUse [$" + reviewGoSkillID + "](" + skillPath + ") to complete the objective. Read " + reviewGoSkillPath + " in this worktree if needed."
 	}
 	cmd.Stdin = strings.NewReader(instructions + "\n\nObjective:\n" + prompt)
+	message, err := runCodexCommand(ctx, cancel, cmd, emit, "Codex encountered an error. Review the diff for changes made so far.")
+	if err == nil && message == "" {
+		message = "Codex finished. Review the diff and test results."
+	}
+	return message, err
+}
+
+func runCodexCommand(ctx context.Context, cancel context.CancelFunc, cmd *exec.Cmd, emit func(ActivityUpdate), fallback runnerFailure) (string, error) {
 	stderr := &testOutput{}
 	cmd.Stderr = stderr
 	stdout, err := cmd.StdoutPipe()
@@ -82,7 +90,7 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		_ = stdout.Close()
 		return "", fmt.Errorf("start Codex: %w", err)
 	}
-	stream, readErr := readCodex(stdout, directory, emit)
+	stream, readErr := readCodex(stdout, cmd.Dir, emit)
 	if readErr != nil {
 		cancel()
 	}
@@ -91,15 +99,12 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		return "", runnerFailure("Codex reached the run time limit.")
 	}
 	if readErr != nil || waitErr != nil || stream.failed || !stream.completed {
-		return "", codexError(stream.diagnostic + "\n" + stderr.buffer.String())
-	}
-	if stream.finalMessage == "" {
-		return "Codex finished. Review the diff and test results.", nil
+		return "", codexError(stream.diagnostic+"\n"+stderr.buffer.String(), fallback)
 	}
 	return stream.finalMessage, nil
 }
 
-func codexError(diagnostic string) error {
+func codexError(diagnostic string, fallback runnerFailure) error {
 	text := strings.ToLower(diagnostic)
 	switch {
 	case strings.Contains(text, "unauthorized"), strings.Contains(text, "not logged in"), strings.Contains(text, "token refresh"), strings.Contains(text, "401"):
@@ -111,7 +116,7 @@ func codexError(diagnostic string) error {
 	case strings.Contains(text, "connection"), strings.Contains(text, "disconnected"), strings.Contains(text, "network"):
 		return runnerFailure("Codex could not connect. Check your network connection and try again.")
 	default:
-		return runnerFailure("Codex encountered an error. Review the diff for changes made so far.")
+		return fallback
 	}
 }
 

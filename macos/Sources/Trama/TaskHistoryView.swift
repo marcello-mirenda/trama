@@ -139,6 +139,22 @@ struct TaskDetails: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Objective").font(.headline)
                 Text(task.prompt).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                if let clarifications = task.clarifications, !clarifications.isEmpty {
+                    DisclosureGroup("Brainstorm answers") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            ForEach(clarifications.indices, id: \.self) { index in
+                                let item = clarifications[index]
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(verbatim: item.question).font(.callout.weight(.medium))
+                                    Text(verbatim: item.answer)
+                                }
+                                .textSelection(.enabled)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 8)
+                    }
+                }
                 if let skill = task.skillName {
                     Label(skill, systemImage: "sparkles").foregroundStyle(TramaTheme.muted)
                 }

@@ -106,7 +106,7 @@ func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, em
 		return "", runnerFailure("Claude Code reached the run time limit.")
 	}
 	if readErr != nil || waitErr != nil || !stream.completed {
-		return "", claudeError(stream.diagnostic + "\n" + stderr.buffer.String())
+		return "", claudeError(stream.diagnostic+"\n"+stderr.buffer.String(), "Claude Code encountered an error. Review the diff for changes made so far.")
 	}
 	if stream.finalMessage == "" {
 		return "Claude Code finished. Review the diff and test results.", nil
@@ -134,7 +134,7 @@ func (runner claudeRunner) settings(directory, scratch string) (string, error) {
 	return string(settings), err
 }
 
-func claudeError(diagnostic string) error {
+func claudeError(diagnostic string, fallback runnerFailure) error {
 	message := strings.ToLower(diagnostic)
 	switch {
 	case strings.Contains(message, "not logged in"), strings.Contains(message, "invalid api key"), strings.Contains(message, "unauthorized"), strings.Contains(message, "authentication_failed"), strings.Contains(message, "401"):
@@ -148,6 +148,6 @@ func claudeError(diagnostic string) error {
 	case strings.Contains(message, "connect"), strings.Contains(message, "network"):
 		return runnerFailure("Claude Code could not connect. Check your network connection and try again.")
 	default:
-		return runnerFailure("Claude Code encountered an error. Review the diff for changes made so far.")
+		return fallback
 	}
 }

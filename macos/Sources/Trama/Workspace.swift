@@ -165,12 +165,18 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func startGoal(prompt: String, agent: String, skill: String?) {
+    func brainstorm(prompt: String, agent: String) async throws -> [String] {
+        guard let project, let client = daemon?.client else { throw LocalError.unavailable }
+        return try await client.brainstorm(project: project.id, prompt: prompt, agent: agent)
+    }
+
+    func startGoal(prompt: String, agent: String, skill: String?, clarifications: [Clarification] = []) {
         guard !hasChanges, let project, let client = daemon?.client else { return }
         runGoal {
             let started: GoalInfo
             do {
-                started = try await client.startGoal(project: project.id, prompt: prompt, agent: agent, skill: skill)
+                started = try await client.startGoal(project: project.id, prompt: prompt, agent: agent, skill: skill,
+                                                     clarifications: clarifications)
             } catch {
                 if let latest = try? await client.project(id: project.id) { self.updateProject(latest) }
                 throw error

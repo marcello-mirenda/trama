@@ -199,9 +199,14 @@ struct LocalClient {
         try await request("GET", "/v1/agents", queryItems: [URLQueryItem(name: "projectId", value: project)])
     }
 
-    func startGoal(project: String, prompt: String, agent: String, skill: String?) async throws -> GoalInfo {
-        var parameters = ["projectId": project, "prompt": prompt, "agentId": agent]
-        parameters["skillId"] = skill
+    func brainstorm(project: String, prompt: String, agent: String) async throws -> [String] {
+        let body = try JSONEncoder().encode(["prompt": prompt, "agentId": agent])
+        return try await request("POST", "/v1/projects/\(project)/brainstorm", body: body, timeout: 100)
+    }
+
+    func startGoal(project: String, prompt: String, agent: String, skill: String?, clarifications: [Clarification]) async throws -> GoalInfo {
+        let parameters = StartGoalRequest(projectId: project, prompt: prompt, agentId: agent, skillId: skill,
+                                          clarifications: clarifications.isEmpty ? nil : clarifications)
         let body = try JSONEncoder().encode(parameters)
         return try await request("POST", "/v1/goals", body: body)
     }
@@ -260,6 +265,14 @@ struct LocalClient {
     }
 
     private struct EmptyResponse: Decodable {}
+
+    private struct StartGoalRequest: Encodable {
+        let projectId: String
+        let prompt: String
+        let agentId: String
+        let skillId: String?
+        let clarifications: [Clarification]?
+    }
 
     private struct AcceptRequest: Encodable {
         let revision: String

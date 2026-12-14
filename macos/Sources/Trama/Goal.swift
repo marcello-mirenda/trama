@@ -34,6 +34,7 @@ struct GoalInfo: Decodable, Identifiable {
     let agentId: String?
     let skillId: String?
     let prompt: String
+    let clarifications: [Clarification]?
     let branch: String
     let baseCommit: String
     let state: State
@@ -60,6 +61,13 @@ struct GoalInfo: Decodable, Identifiable {
         }
     }
     var skillName: String? { agentId == "codex" && skillId == "review-go-changes" ? "Review Go Changes" : skillId }
+}
+
+struct Clarification: Codable {
+    static let maxAnswerBytes = 4096
+
+    let question: String
+    let answer: String
 }
 
 struct AgentOption: Decodable, Identifiable {

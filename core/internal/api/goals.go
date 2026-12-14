@@ -10,12 +10,14 @@ import (
 
 func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		ProjectID string `json:"projectId"`
-		Prompt    string `json:"prompt"`
-		AgentID   string `json:"agentId"`
-		SkillID   string `json:"skillId"`
+		ProjectID      string               `json:"projectId"`
+		Prompt         string               `json:"prompt"`
+		AgentID        string               `json:"agentId"`
+		SkillID        string               `json:"skillId"`
+		Clarifications []goal.Clarification `json:"clarifications"`
 	}
-	if !decode(w, r, 6*goal.MaxPromptBytes+1024, &request) {
+	const maxRequestBytes = 192 * 1024
+	if !decode(w, r, maxRequestBytes, &request) {
 		return
 	}
 	project, err := s.repositories.Project(request.ProjectID)
@@ -23,12 +25,33 @@ func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	started, err := s.goals.Start(r.Context(), project, request.Prompt, request.AgentID, request.SkillID)
+	started, err := s.goals.Start(r.Context(), project, request.Prompt, request.AgentID, request.SkillID, request.Clarifications)
 	if err != nil {
 		respond(w, nil, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, started)
+}
+
+func (s server) brainstormGoal(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Prompt  string `json:"prompt"`
+		AgentID string `json:"agentId"`
+	}
+	if !decode(w, r, 6*goal.MaxPromptBytes+1024, &request) {
+		return
+	}
+	project, err := s.repositories.Project(r.PathValue("id"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	if s.goals.Active(project) != nil {
+		respond(w, nil, goal.ErrActiveGoal)
+		return
+	}
+	questions, err := goal.Brainstorm(r.Context(), request.Prompt, request.AgentID)
+	respond(w, questions, err)
 }
 
 func (s server) agents(w http.ResponseWriter, r *http.Request) {

@@ -43,6 +43,7 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("GET /v1/projects/{id}/files", s.readFile)
 	mux.HandleFunc("PUT /v1/projects/{id}/files", s.saveFile)
 	mux.HandleFunc("GET /v1/projects/{id}/tasks/{task}", s.task)
+	mux.HandleFunc("POST /v1/projects/{id}/brainstorm", s.brainstormGoal)
 	mux.HandleFunc("GET /v1/projects/{id}/commits/{commit}/diff", s.commitDiff)
 	mux.HandleFunc("GET /v1/projects/{id}/proposals/{proposal}/diff", s.branchDiff)
 	mux.HandleFunc("POST /v1/projects/{id}/proposals/{proposal}/merge", s.mergeBranch)
@@ -223,6 +224,12 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusConflict, "The file changed on disk. Copy your edits before reloading it.")
 	case errors.Is(err, goal.ErrInvalidPrompt):
 		problem(w, http.StatusBadRequest, "Enter an objective of up to 4,096 bytes.")
+	case errors.Is(err, goal.ErrInvalidClarifications):
+		problem(w, http.StatusBadRequest, "Submit up to five brainstorm answers of up to 4,096 bytes each.")
+	case errors.Is(err, goal.ErrBrainstormFailed):
+		problem(w, http.StatusBadGateway, err.Error())
+	case errors.Is(err, goal.ErrBrainstormTimeout):
+		problem(w, http.StatusGatewayTimeout, "The agent took too long to analyze the objective. Try again.")
 	case errors.Is(err, goal.ErrInvalidCommand):
 		problem(w, http.StatusBadRequest, "Enter a test command of up to 4,096 bytes.")
 	case errors.Is(err, goal.ErrConfirmTests):
