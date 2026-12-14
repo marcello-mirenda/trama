@@ -18,7 +18,7 @@ struct SkillsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Skills").font(.title2.weight(.semibold))
+                Text("Skills").font(TramaTheme.emphasis)
                 Spacer()
                 if openSkill != nil {
                     Button("Delete Skill", systemImage: "trash", role: .destructive) { deleting = true }
@@ -77,9 +77,9 @@ struct SkillsView: View {
                     Section(provider.title) {
                         ForEach(entries) { skill in
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(verbatim: skill.name).font(.callout.weight(.medium))
+                                Text(verbatim: skill.name).font(TramaTheme.emphasis)
                                 if !skill.scope.isEmpty {
-                                    Text(verbatim: skill.scope).font(.caption).foregroundStyle(TramaTheme.muted)
+                                    Text(verbatim: skill.scope).font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                                 }
                             }
                             .lineLimit(1)
@@ -110,13 +110,13 @@ private struct NewSkillView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("New Skill").font(.title2.weight(.semibold))
+            Text("New Skill").font(TramaTheme.emphasis)
             Picker("Provider", selection: $provider) {
                 ForEach(SkillFile.Provider.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             TextField("Skill name", text: $name, prompt: Text("review-changes"))
             Text("Use up to 64 lowercase letters or digits, with single hyphens between words.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(TramaTheme.font).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()

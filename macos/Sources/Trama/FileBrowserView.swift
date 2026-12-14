@@ -24,12 +24,12 @@ struct FileBrowserView: View {
         VStack(spacing: 0) {
             HStack {
                 Label("Project Files", systemImage: "folder")
-                    .font(.callout.weight(.semibold))
+                    .font(TramaTheme.emphasis)
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if let count = workspace.project?.files.count, count > 0 {
                     Text(count.formatted())
-                        .font(.caption.monospacedDigit())
+                        .font(TramaTheme.font)
                         .foregroundStyle(TramaTheme.muted)
                         .accessibilityLabel(count == 1 ? "1 file" : "\(count) files")
                 }
@@ -83,12 +83,12 @@ struct ProjectFileEditor: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: title ?? name)
-                        .font(.callout.weight(.semibold))
+                        .font(TramaTheme.emphasis)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     if let folder {
                         Text(verbatim: folder)
-                            .font(.caption)
+                            .font(TramaTheme.font)
                             .foregroundStyle(TramaTheme.muted)
                             .lineLimit(1)
                             .truncationMode(.middle)
@@ -100,7 +100,7 @@ struct ProjectFileEditor: View {
                 if workspace.hasChanges {
                     HStack(spacing: 4) {
                         Circle().fill(TramaTheme.warning).frame(width: 6, height: 6).accessibilityHidden(true)
-                        Text("Unsaved").font(.caption).foregroundStyle(TramaTheme.warning)
+                        Text("Unsaved").font(TramaTheme.font).foregroundStyle(TramaTheme.warning)
                     }
                     .fixedSize()
                 }
@@ -166,7 +166,7 @@ private struct FileTreeItem: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
         }
-        .font(.callout)
+        .font(TramaTheme.font)
         .frame(maxWidth: .infinity, minHeight: 23, alignment: .leading)
         .help(node.path)
     }

@@ -69,11 +69,11 @@ struct GitPane: View {
                         .help("Back to Repository")
                 }
                 Text(showsProjectFiles ? "Project Files" : "Repository")
-                    .font(.title2.weight(.semibold)).lineLimit(1)
+                    .font(TramaTheme.emphasis).lineLimit(1)
                 Spacer(minLength: 4)
                 if !showsProjectFiles {
                     Label(project.branch == "(detached)" ? "Detached HEAD" : project.branch, systemImage: "arrow.triangle.branch")
-                        .font(.callout).foregroundStyle(TramaTheme.accent).lineLimit(1)
+                        .font(TramaTheme.font).foregroundStyle(TramaTheme.accent).lineLimit(1)
                         .truncationMode(.middle).help(project.branch)
                     Button("Local Changes", systemImage: "circle.lefthalf.filled", action: openLocalChanges)
                         .buttonStyle(TramaButtonStyle.secondary)
@@ -95,7 +95,7 @@ struct GitPane: View {
                 }
             }
             if !showsProjectFiles, let message = workspace.gitMessage {
-                Label(message, systemImage: "checkmark.circle").font(.caption).foregroundStyle(TramaTheme.success)
+                Label(message, systemImage: "checkmark.circle").font(TramaTheme.font).foregroundStyle(TramaTheme.success)
             }
         }
         .padding(.horizontal, 16)
@@ -127,10 +127,10 @@ struct GitPane: View {
         } else {
             List(branches, selection: $selectedBranch) { branch in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title(for: branch)).font(.callout.weight(.medium)).lineLimit(2)
-                    Text(branch.branch).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle).help(branch.branch)
+                    Text(title(for: branch)).font(TramaTheme.emphasis).lineLimit(2)
+                    Text(branch.branch).font(TramaTheme.font).lineLimit(1).truncationMode(.middle).help(branch.branch)
                     Label(branch.status.label, systemImage: branch.status == .merged ? "checkmark.circle" : "arrow.triangle.branch")
-                        .font(.caption)
+                        .font(TramaTheme.font)
                         .foregroundStyle(branch.status == .merged ? TramaTheme.success : TramaTheme.muted)
                         .lineLimit(1)
                 }
@@ -151,12 +151,12 @@ struct GitPane: View {
         } else {
             List(commits, id: \.hash, selection: $selectedCommit) { commit in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(commit.subject).font(.callout.weight(.medium)).lineLimit(2)
+                    Text(commit.subject).font(TramaTheme.emphasis).lineLimit(2)
                     HStack(spacing: 6) {
                         Text(commit.hash.prefix(8)).monospaced().fixedSize()
                         Text(commit.author).lineLimit(1)
                     }
-                    .font(.caption).foregroundStyle(TramaTheme.muted)
+                    .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                 }
                 .padding(.vertical, 5)
                 .tag(commit.hash)
@@ -208,9 +208,9 @@ struct GitPane: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(title(for: branch)).font(.headline).lineLimit(2)
+                    Text(title(for: branch)).font(TramaTheme.emphasis).lineLimit(2)
                     Text("\(branch.branch) → \(branch.target)")
-                        .font(.caption.monospaced()).foregroundStyle(TramaTheme.muted)
+                        .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                         .lineLimit(1).truncationMode(.middle).help("\(branch.branch) → \(branch.target)")
                 }
                 Spacer(minLength: 0)
@@ -236,7 +236,7 @@ struct GitPane: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
             }
-            Text(branchStatus(branch)).font(.caption).foregroundStyle(TramaTheme.muted)
+            Text(branchStatus(branch)).font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -246,7 +246,7 @@ struct GitPane: View {
     private func commitHeader(_ commit: GitCommit) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 5) {
-                Text(commit.subject).font(.headline).lineLimit(2)
+                Text(commit.subject).font(TramaTheme.emphasis).lineLimit(2)
                 HStack(spacing: 8) {
                     Text(commit.hash.prefix(8)).monospaced().help(commit.hash).fixedSize()
                     Text(commit.author).lineLimit(1)
@@ -254,7 +254,7 @@ struct GitPane: View {
                         Text(date, format: .dateTime.day().month().hour().minute()).lineLimit(1)
                     }
                 }
-                .font(.caption).foregroundStyle(TramaTheme.muted)
+                .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
             }
             Spacer(minLength: 0)
             Button("Copy hash", systemImage: "doc.on.doc") { copy(commit.hash) }
@@ -283,7 +283,7 @@ struct GitPane: View {
 
     private func emptyList(_ message: String) -> some View {
         Text(message)
-            .font(.callout)
+            .font(TramaTheme.font)
             .foregroundStyle(TramaTheme.muted)
             .padding(12)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

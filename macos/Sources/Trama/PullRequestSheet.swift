@@ -12,15 +12,15 @@ struct PullRequestSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("GitHub pull request").font(.title2.bold())
-            Text("\(branch.branch) → \(branch.target)").font(.callout.monospaced())
+            Text("GitHub pull request").font(TramaTheme.emphasis)
+            Text("\(branch.branch) → \(branch.target)").font(TramaTheme.font)
             if let link {
                 Link("View pull request on GitHub ↗", destination: link)
             } else if let value = Binding($draft) {
                 Text("Review the details below before pushing to \(value.wrappedValue.repository).")
                 TextField("Title", text: value.title)
                 TextEditor(text: value.body)
-                    .font(.body.monospaced())
+                    .font(TramaTheme.font)
                     .frame(height: 300)
                     .border(.secondary.opacity(0.35))
                     .accessibilityLabel("Pull request description")

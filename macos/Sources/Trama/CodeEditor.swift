@@ -32,7 +32,7 @@ struct CodeEditor: NSViewRepresentable {
             .backgroundColor: TramaTheme.accentInk.withAlphaComponent(0.28),
             .foregroundColor: TramaTheme.editorInk
         ]
-        editor.font = .monospacedSystemFont(ofSize: 13, weight: .regular)
+        editor.font = TramaTheme.editorFont
         editor.textContainerInset = NSSize(width: 14, height: 12)
         editor.textContainer?.lineFragmentPadding = 0
         editor.textContainer?.widthTracksTextView = false

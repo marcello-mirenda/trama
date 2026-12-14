@@ -27,7 +27,7 @@ struct DiffFilesView: View {
             List(files, selection: $selectedPath) { file in
                 VStack(alignment: .leading, spacing: 3) {
                     Text(file.path).lineLimit(1).truncationMode(.middle).help(file.path)
-                    Text(file.statusLabel).font(.caption).foregroundStyle(TramaTheme.muted)
+                    Text(file.statusLabel).font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                 }
                 .tag(file.path)
             }
@@ -45,14 +45,14 @@ struct DiffFilesView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Text(files.count == 1 ? "1 file changed" : "\(files.count) files changed")
-                    .font(.caption.weight(.medium))
+                    .font(TramaTheme.emphasis)
                     .foregroundStyle(TramaTheme.muted)
                     .fixedSize()
                 if files.count == 1, let file = files.first {
                     Text(file.path)
-                        .font(.callout.monospaced()).lineLimit(1).truncationMode(.middle).help(file.path)
+                        .font(TramaTheme.font).lineLimit(1).truncationMode(.middle).help(file.path)
                     Spacer(minLength: 0)
-                    Text(file.statusLabel).font(.caption).foregroundStyle(TramaTheme.muted)
+                    Text(file.statusLabel).font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                 } else {
                     Picker("Changed file", selection: $selectedPath) {
                         ForEach(files) { file in
@@ -78,7 +78,7 @@ struct DiffFilesView: View {
             GeometryReader { viewport in
                 ScrollView([.horizontal, .vertical]) {
                     DiffPatchText(patch: file.patch)
-                        .font(.system(.caption, design: .monospaced))
+                        .font(TramaTheme.font)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: true, vertical: true)
                         .padding(12)

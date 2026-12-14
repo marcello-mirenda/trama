@@ -19,7 +19,7 @@ struct DashboardView: View {
                 header
                 ForEach(project.warnings ?? [], id: \.self) { warning in
                     Label(warning, systemImage: "exclamationmark.triangle")
-                        .font(.callout)
+                        .font(TramaTheme.font)
                         .foregroundStyle(TramaTheme.warning)
                 }
                 if let active {
@@ -27,8 +27,8 @@ struct DashboardView: View {
                         HStack(spacing: 12) {
                             Image(systemName: "doc.text.magnifyingglass").foregroundStyle(TramaTheme.accent)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Task \(active.state.label.lowercased())").font(.caption.weight(.semibold)).foregroundStyle(TramaTheme.muted)
-                                Text(active.prompt).font(.headline).lineLimit(2)
+                                Text("Task \(active.state.label.lowercased())").font(TramaTheme.emphasis).foregroundStyle(TramaTheme.muted)
+                                Text(active.prompt).font(TramaTheme.emphasis).lineLimit(2)
                             }
                             Spacer(minLength: 8)
                             Image(systemName: "chevron.right").foregroundStyle(TramaTheme.muted)
@@ -67,10 +67,10 @@ struct DashboardView: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(URL(fileURLWithPath: project.root).lastPathComponent)
-                        .font(.system(size: 32, weight: .semibold))
+                        .font(TramaTheme.emphasis)
                         .lineLimit(2)
                     Text(project.root)
-                        .font(.caption.monospaced())
+                        .font(TramaTheme.font)
                         .foregroundStyle(TramaTheme.muted)
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -98,7 +98,7 @@ struct DashboardView: View {
                 .fixedSize()
                 .disabled(busy)
             }
-            .font(.callout.weight(.medium))
+            .font(TramaTheme.emphasis)
         }
         .padding(20)
         .background(
@@ -133,7 +133,7 @@ struct DashboardView: View {
 
     private var analysisTitle: some View {
         Label {
-            Text("Project analysis").font(.headline)
+            Text("Project analysis").font(TramaTheme.emphasis)
         } icon: {
             Image(systemName: "doc.text").foregroundStyle(TramaTheme.accent)
         }
@@ -168,7 +168,7 @@ struct DashboardView: View {
 
     private var recent: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Recent tasks").font(.headline)
+            Text("Recent tasks").font(TramaTheme.emphasis)
             if tasks.isEmpty {
                 Text("Tasks will appear here after you start them.").foregroundStyle(TramaTheme.muted)
             } else {
@@ -194,9 +194,9 @@ private struct MarkdownReport: View {
                 let line = raw.trimmingCharacters(in: .whitespaces)
                 if line.hasPrefix("## ") {
                     if index != 0 { TramaDivider().padding(.vertical, 4) }
-                    Text(line.dropFirst(3)).font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(line.dropFirst(3)).font(TramaTheme.emphasis).accessibilityAddTraits(.isHeader)
                 } else if line.hasPrefix("### ") {
-                    Text(line.dropFirst(4)).font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                    Text(line.dropFirst(4)).font(TramaTheme.emphasis).accessibilityAddTraits(.isHeader)
                 } else if line.hasPrefix("- ") {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("•").foregroundStyle(TramaTheme.muted).accessibilityHidden(true)

@@ -4,5 +4,5 @@ import PackageDescription
 let package = Package(
     name: "Trama",
     platforms: [.macOS(.v14)],
-    targets: [.executableTarget(name: "Trama")]
+    targets: [.executableTarget(name: "Trama", resources: [.process("Fonts")])]
 )

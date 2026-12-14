@@ -8,7 +8,7 @@ struct TaskHistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Project tasks").font(.title2.weight(.semibold))
+                Text("Project tasks").font(TramaTheme.emphasis)
                 Spacer()
                 Button(workspace.goal?.state.isOpen == true ? "Open task" : "New task", action: openGoal)
                     .buttonStyle(TramaButtonStyle.primary)
@@ -52,9 +52,9 @@ struct TaskRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(task.prompt).font(.callout.weight(.medium)).lineLimit(2)
+            Text(task.prompt).font(TramaTheme.emphasis).lineLimit(2)
             Text(task.date, format: .dateTime.day().month(.abbreviated).hour().minute())
-                .font(.caption)
+                .font(TramaTheme.font)
                 .foregroundStyle(TramaTheme.muted)
             HStack(spacing: 8) {
                 Label(task.state.label, systemImage: task.state.icon)
@@ -62,7 +62,7 @@ struct TaskRow: View {
                     Label(task.revision == verification.revision ? verification.status.label : "Tests for a previous diff", systemImage: "testtube.2")
                 }
             }
-            .font(.caption2)
+            .font(TramaTheme.font)
             .foregroundStyle(TramaTheme.muted)
             .lineLimit(1)
         }
@@ -96,7 +96,7 @@ private struct TaskDetailPane: View {
                 TaskDetails(task: current)
                 if current.activity?.isEmpty == false {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Activity").font(.headline)
+                        Text("Activity").font(TramaTheme.emphasis)
                         GoalActivityRows(events: current.activity ?? [])
                     }
                     .projectCard()
@@ -133,11 +133,11 @@ struct TaskDetails: View {
                 Label(task.branch, systemImage: "arrow.triangle.branch")
                 Text(task.agentName)
             }
-            .font(.caption)
+            .font(TramaTheme.font)
             .foregroundStyle(TramaTheme.muted)
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Objective").font(.headline)
+                Text("Objective").font(TramaTheme.emphasis)
                 Text(task.prompt).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 if let clarifications = task.clarifications, !clarifications.isEmpty {
                     DisclosureGroup("Brainstorm answers") {
@@ -145,7 +145,7 @@ struct TaskDetails: View {
                             ForEach(clarifications.indices, id: \.self) { index in
                                 let item = clarifications[index]
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(verbatim: item.question).font(.callout.weight(.medium))
+                                    Text(verbatim: item.question).font(TramaTheme.emphasis)
                                     Text(verbatim: item.answer)
                                 }
                                 .textSelection(.enabled)
@@ -160,7 +160,7 @@ struct TaskDetails: View {
                         ForEach(rounds.indices, id: \.self) { index in
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(rounds[index].summary).foregroundStyle(TramaTheme.muted)
-                                Text(rounds[index].feedback).fontWeight(.medium)
+                                Text(rounds[index].feedback).font(TramaTheme.emphasis)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
@@ -174,20 +174,20 @@ struct TaskDetails: View {
             .projectCard()
 
             VStack(alignment: .leading, spacing: 8) {
-                Text("Result").font(.headline)
+                Text("Result").font(TramaTheme.emphasis)
                 Text(task.summary)
                     .foregroundStyle(task.outcome == "failed" ? TramaTheme.failure : TramaTheme.text)
                     .textSelection(.enabled)
                 if let commit = task.commit {
                     Label(commit, systemImage: task.state.icon)
-                        .font(.caption.monospaced()).textSelection(.enabled)
+                        .font(TramaTheme.font).textSelection(.enabled)
                 }
                 if let branch = task.proposalBranch {
-                    Text("\(branch) → \(task.branch)").font(.caption.monospaced()).textSelection(.enabled)
+                    Text("\(branch) → \(task.branch)").font(TramaTheme.font).textSelection(.enabled)
                 }
                 if let merge = task.mergeCommit, merge != task.commit, task.state == .accepted {
                     Label(merge, systemImage: "arrow.triangle.merge")
-                        .font(.caption.monospaced()).textSelection(.enabled)
+                        .font(TramaTheme.font).textSelection(.enabled)
                 }
                 if let warning = task.warning {
                     Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(TramaTheme.warning)
@@ -196,9 +196,9 @@ struct TaskDetails: View {
                     TramaDivider()
                     ForEach(files) { file in
                         HStack(alignment: .firstTextBaseline) {
-                            Text(file.path).font(.callout.monospaced())
+                            Text(file.path).font(TramaTheme.font)
                             Spacer(minLength: 10)
-                            Text(file.statusLabel).font(.caption).foregroundStyle(TramaTheme.muted)
+                            Text(file.statusLabel).font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                         }
                     }
                 }
@@ -219,7 +219,7 @@ struct VerificationDetails: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Text("Tests").font(.headline)
+            Text("Tests").font(TramaTheme.emphasis)
             if let verification {
                 HStack {
                     Label(verification.status.label, systemImage: verification.status == .passed ? "checkmark.circle" : "exclamationmark.circle")
@@ -228,22 +228,22 @@ struct VerificationDetails: View {
                     Spacer(minLength: 8)
                     Text(verification.date, format: .dateTime.day().month(.abbreviated).hour().minute())
                 }
-                .font(.caption)
+                .font(TramaTheme.font)
                 if let revision, revision != verification.revision {
                     Label("This result is for a previous diff.", systemImage: "arrow.clockwise")
-                        .font(.callout).foregroundStyle(TramaTheme.muted)
+                        .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                 }
-                Text(verification.command).font(.callout.monospaced()).textSelection(.enabled)
+                Text(verification.command).font(TramaTheme.font).textSelection(.enabled)
                 if let output = verification.output, !output.isEmpty {
                     Text(verbatim: output)
-                        .font(.caption.monospaced())
+                        .font(TramaTheme.font)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)
                         .background(TramaTheme.editor, in: RoundedRectangle(cornerRadius: 6))
                 }
                 if verification.truncated == true {
-                    Text("Log limited to 64 KiB").font(.caption).foregroundStyle(TramaTheme.muted)
+                    Text("Log limited to 64 KiB").font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                 }
             } else {
                 Text("Not run").foregroundStyle(TramaTheme.muted)

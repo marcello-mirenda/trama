@@ -17,10 +17,10 @@ struct LocalChangesView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Local Changes").font(.title2.weight(.semibold))
+                    Text("Local Changes").font(TramaTheme.emphasis)
                     if let branch = workspace.project?.branch {
                         Text(branch == "(detached)" ? "Detached HEAD" : branch)
-                            .font(.caption.monospaced()).foregroundStyle(TramaTheme.muted)
+                            .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                     }
                 }
                 Spacer()
@@ -66,7 +66,7 @@ struct LocalChangesView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .font(.callout)
+        .font(TramaTheme.font)
         .padding(22)
         .frame(minWidth: 700, idealWidth: 820, minHeight: 450, idealHeight: 560)
         .background(TramaTheme.canvas)
@@ -96,7 +96,7 @@ struct LocalChangesView: View {
                                 Section(area.title) {
                                     ForEach(files) { file in
                                         HStack(spacing: 8) {
-                                            Text(file.status).font(.caption.monospaced()).foregroundStyle(TramaTheme.muted)
+                                            Text(file.status).font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                                             Text(file.path).lineLimit(1).truncationMode(.middle).help(file.path)
                                         }
                                         .tag(file)
@@ -174,7 +174,7 @@ struct LocalChangesView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(stash.subject).lineLimit(2)
-                            Text(stash.ref).font(.caption.monospaced()).foregroundStyle(TramaTheme.muted)
+                            Text(stash.ref).font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                         }
                         Spacer()
                         Button("Apply", systemImage: "arrow.uturn.backward") {

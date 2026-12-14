@@ -2,6 +2,23 @@ import AppKit
 import SwiftUI
 
 enum TramaTheme {
+    static let editorFont = bundledFont("IoskeleyMono-Regular", weight: .regular)
+    static let font = Font(editorFont)
+    static let emphasis = Font(bundledFont("IoskeleyMono-SemiBold", weight: .semibold))
+
+    private static func bundledFont(_ name: String, weight: NSFont.Weight) -> NSFont {
+        let size: CGFloat = 11
+        // SwiftPM's generated accessor doesn't search Contents/Resources in the packaged app.
+        let resources = Bundle.main.url(forResource: "Trama_Trama", withExtension: "bundle")
+            .flatMap(Bundle.init(url:)) ?? .module
+        guard let url = resources.url(forResource: name, withExtension: "ttf"),
+              let provider = CGDataProvider(url: url as CFURL),
+              let face = CGFont(provider) else {
+            return .monospacedSystemFont(ofSize: size, weight: weight)
+        }
+        return CTFontCreateWithGraphicsFont(face, size, nil, nil) as NSFont
+    }
+
     static let canvas = Color(red: 0.047, green: 0.067, blue: 0.071)
     static let sidebar = Color(red: 0.063, green: 0.090, blue: 0.094)
     static let panel = Color(red: 0.086, green: 0.118, blue: 0.125)
@@ -42,7 +59,7 @@ struct TramaButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let shape = RoundedRectangle(cornerRadius: 4)
         configuration.label
-            .font(.callout.weight(.semibold))
+            .font(TramaTheme.emphasis)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .foregroundStyle(prominent && isEnabled ? TramaTheme.canvas : isEnabled ? TramaTheme.text : TramaTheme.muted)

@@ -76,10 +76,10 @@ private struct RoutineCommands: View {
         } label: {
             HStack(spacing: 8) {
                 Label(legacy ? "Command events (\(events.count))" : "Background commands (\(events.count))", systemImage: "terminal")
-                    .font(.callout.weight(.medium))
+                    .font(TramaTheme.emphasis)
                 Spacer(minLength: 4)
                 if running > 0 {
-                    Text("\(running) running").font(.caption)
+                    Text("\(running) running").font(TramaTheme.font)
                 }
             }
             .foregroundStyle(TramaTheme.muted)
@@ -101,25 +101,25 @@ private struct ActivityLine: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.message)
-                    .fontWeight(event.kind == "check" || event.failed ? .medium : .regular)
+                    .font(event.kind == "check" || event.failed ? TramaTheme.emphasis : TramaTheme.font)
                     .textSelection(.enabled)
                 if let detail = event.detail {
-                    Text(detail).font(.caption).foregroundStyle(TramaTheme.muted).textSelection(.enabled)
+                    Text(detail).font(TramaTheme.font).foregroundStyle(TramaTheme.muted).textSelection(.enabled)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let state = event.state {
                 Text(outcome(for: state))
-                    .font(.caption.weight(.medium))
+                    .font(TramaTheme.emphasis)
                     .foregroundStyle(event.failed ? TramaTheme.failure : state == .succeeded ? TramaTheme.success : TramaTheme.muted)
                     .fixedSize()
             }
             Text(event.date, format: .dateTime.hour().minute().second())
-                .font(.caption.monospacedDigit())
+                .font(TramaTheme.font)
                 .foregroundStyle(TramaTheme.muted)
                 .fixedSize()
         }
-        .font(.callout)
+        .font(TramaTheme.font)
     }
 
     private func outcome(for state: GoalActivity.State) -> String {

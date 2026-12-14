@@ -10,6 +10,8 @@ swift_bin=$(swift build --package-path "$project_dir/macos" --show-bin-path)
 mkdir -p "$executables"
 cp "$project_dir/macos/Info.plist" "$app/Contents/Info.plist"
 cp "$swift_bin/Trama" "$executables/Trama"
+mkdir -p "$app/Contents/Resources"
+cp -R "$swift_bin/Trama_Trama.bundle" "$app/Contents/Resources/"
 (
     cd "$project_dir/core"
     go build -o "$executables/tramad" ./cmd/tramad

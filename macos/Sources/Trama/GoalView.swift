@@ -29,7 +29,7 @@ struct GoalView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(workspace.goal?.state == .review ? "Task review" : "Task")
-                    .font(.title2.weight(.semibold))
+                    .font(TramaTheme.emphasis)
                 Spacer()
                 if workspace.busy { ProgressView().controlSize(.small) }
                 Button("Close") { dismiss() }
@@ -124,9 +124,9 @@ struct GoalView: View {
                 .disabled(workspace.busy)
             }
             Text("Describe the objective")
-                .font(.headline)
+                .font(TramaTheme.emphasis)
             TextEditor(text: $prompt)
-                .font(.body)
+                .font(TramaTheme.font)
                 .scrollContentBackground(.hidden)
                 .padding(8)
                 .background(TramaTheme.editor, in: RoundedRectangle(cornerRadius: 8))
@@ -182,7 +182,7 @@ struct GoalView: View {
 
     private var brainstormForm: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Brainstorm").font(.headline)
+            Text("Brainstorm").font(TramaTheme.emphasis)
             Text(prompt).lineLimit(3).textSelection(.enabled).foregroundStyle(TramaTheme.muted)
             if let questions = brainstormQuestions {
                 if questions.isEmpty {
@@ -279,12 +279,12 @@ struct GoalView: View {
 
     private func activity(_ goal: GoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(goal.prompt).font(.headline).lineLimit(4).textSelection(.enabled)
+            Text(goal.prompt).font(TramaTheme.emphasis).lineLimit(4).textSelection(.enabled)
             HStack(spacing: 12) {
                 Label("\(goal.agentName) · \(goal.branch)", systemImage: "arrow.triangle.branch")
                 if let skill = goal.skillName { Label(skill, systemImage: "sparkles") }
             }
-            .font(.callout).foregroundStyle(TramaTheme.muted)
+            .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
             GoalActivityView(events: goal.activity ?? [], followsLatest: true)
             HStack {
                 if workspace.goalError != nil {
@@ -337,7 +337,7 @@ struct GoalView: View {
                 HStack {
                     Button("Build preview") { workspace.buildPreview() }
                         .disabled(workspace.busy || workspace.proposal == nil)
-                    Text(command).font(.caption.monospaced()).textSelection(.enabled)
+                    Text(command).font(TramaTheme.font).textSelection(.enabled)
                     if let build = goal.build, build.revision == workspace.proposal?.revision {
                         Text(build.status.label)
                         if let url = goal.previewURL {
@@ -355,7 +355,7 @@ struct GoalView: View {
                     }
                 }
                 if let build = goal.build, build.status != .passed, let output = build.output {
-                    ScrollView { Text(output).font(.caption.monospaced()).textSelection(.enabled) }
+                    ScrollView { Text(output).font(TramaTheme.font).textSelection(.enabled) }
                         .frame(maxHeight: 80)
                 }
             }
@@ -392,11 +392,11 @@ struct GoalView: View {
 
     private func tests(_ goal: GoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Command to run in the temporary worktree").font(.callout.weight(.medium))
+            Text("Command to run in the temporary worktree").font(TramaTheme.emphasis)
             HStack {
                 TextField("e.g. go test ./...", text: $command)
                     .textFieldStyle(.roundedBorder)
-                    .font(.body.monospaced())
+                    .font(TramaTheme.font)
                     .disabled(workspace.busy)
                     .accessibilityLabel("Test command")
                 Button(workspace.verifying ? "Running tests…" : "Run tests") { workspace.verifyProposal(command: command) }
@@ -414,21 +414,21 @@ struct GoalView: View {
     private func result(_ goal: GoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if goal.state == .queued, let branch = goal.proposalBranch {
-                Label("Branch ready to merge", systemImage: "arrow.triangle.branch").font(.headline)
+                Label("Branch ready to merge", systemImage: "arrow.triangle.branch").font(TramaTheme.emphasis)
                 Text("\(branch) → \(goal.branch)")
-                    .font(.caption.monospaced()).textSelection(.enabled)
-                if let commit = goal.commit { Text(commit).font(.caption.monospaced()).textSelection(.enabled) }
+                    .font(TramaTheme.font).textSelection(.enabled)
+                if let commit = goal.commit { Text(commit).font(TramaTheme.font).textSelection(.enabled) }
                 Button("Show branch in repository") { dismiss() }.buttonStyle(TramaButtonStyle.primary)
             } else if let commit = goal.mergeCommit ?? goal.commit {
                 Label("Proposal merged into \(goal.branch)", systemImage: "checkmark.circle")
-                    .font(.headline)
+                    .font(TramaTheme.emphasis)
                     .foregroundStyle(TramaTheme.success)
                 Text(commit)
-                    .font(.caption.monospaced())
+                    .font(TramaTheme.font)
                     .textSelection(.enabled)
             } else {
                 Label("Proposal discarded", systemImage: "trash")
-                    .font(.headline)
+                    .font(TramaTheme.emphasis)
             }
             if let warning = goal.warning {
                 Label(warning, systemImage: "exclamationmark.triangle")

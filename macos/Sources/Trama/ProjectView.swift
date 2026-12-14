@@ -47,7 +47,7 @@ struct ProjectView: View {
                     Spacer(minLength: 4)
                     if item == .tasks, !workspace.tasks.isEmpty {
                         Text(workspace.tasks.count.formatted())
-                            .font(.caption.monospacedDigit())
+                            .font(TramaTheme.font)
                             .foregroundStyle(TramaTheme.muted)
                     }
                     if workspace.hasChanges, item == (openSkill == nil ? .repository : .skills) {
