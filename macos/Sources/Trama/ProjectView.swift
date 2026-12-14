@@ -65,7 +65,11 @@ struct ProjectView: View {
             if let project = workspace.project {
                 switch page ?? .overview {
                 case .overview:
-                    DashboardView(project: project, tasks: workspace.tasks, busy: workspace.busy, openTask: showTask, goalAction: openGoal)
+                    DashboardView(
+                        project: project, tasks: workspace.tasks, busy: workspace.busy,
+                        regeneratingAnalysis: workspace.regeneratingAnalysis,
+                        openTask: showTask, goalAction: openGoal, regenerateAnalysis: workspace.regenerateAnalysis
+                    )
                 case .tasks:
                     TaskHistoryView(workspace: workspace, selection: $selectedTask, openGoal: openGoal)
                 case .repository:

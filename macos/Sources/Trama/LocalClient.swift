@@ -102,6 +102,10 @@ struct LocalClient {
         try await request("GET", "/v1/projects/\(id)")
     }
 
+    func regenerateAnalysis(project id: String) async throws -> ProjectSnapshot {
+        try await request("POST", "/v1/projects/\(id)/analysis")
+    }
+
     func read(project: String, path: String) async throws -> FileDocument {
         try await request("GET", "/v1/projects/\(project)/files", filePath: path)
     }

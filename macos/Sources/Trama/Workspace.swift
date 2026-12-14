@@ -14,6 +14,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var agents: [AgentOption] = []
     @Published private(set) var openPath: String?
     @Published private(set) var busy = false
+    @Published private(set) var regeneratingAnalysis = false
     @Published private(set) var goal: GoalInfo?
     @Published private(set) var proposal: Proposal?
     @Published private(set) var goalError: String?
@@ -77,6 +78,15 @@ final class Workspace: ObservableObject {
     func refresh() {
         guard let project, let client = daemon?.client else { return }
         run { self.updateProject(try await client.project(id: project.id)) }
+    }
+
+    func regenerateAnalysis() {
+        guard !busy, let project, let client = daemon?.client else { return }
+        regeneratingAnalysis = true
+        run {
+            defer { self.regeneratingAnalysis = false }
+            self.updateProject(try await client.regenerateAnalysis(project: project.id))
+        }
     }
 
     func save() {

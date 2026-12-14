@@ -5,8 +5,10 @@ struct DashboardView: View {
     let project: ProjectSnapshot
     let tasks: [GoalInfo]
     let busy: Bool
+    let regeneratingAnalysis: Bool
     let openTask: (String) -> Void
     let goalAction: () -> Void
+    let regenerateAnalysis: () -> Void
 
     private var active: GoalInfo? { tasks.first { $0.state.isOpen } }
 
@@ -101,19 +103,15 @@ struct DashboardView: View {
 
     private var analysis: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Label {
-                    Text("Project analysis").font(.headline)
-                } icon: {
-                    Image(systemName: "doc.text").foregroundStyle(TramaTheme.accent)
+            ViewThatFits(in: .horizontal) {
+                HStack {
+                    analysisTitle.fixedSize()
+                    Spacer(minLength: 12)
+                    analysisActions
                 }
-                Spacer()
-                if let report = project.analysis {
-                    Button("Show Markdown", systemImage: "arrow.up.right.square") {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: report.path)])
-                    }
-                    .buttonStyle(TramaButtonStyle.secondary)
-                    .help(report.path)
+                VStack(alignment: .leading, spacing: 10) {
+                    analysisTitle
+                    analysisActions
                 }
             }
             TramaDivider()
@@ -124,6 +122,41 @@ struct DashboardView: View {
             }
         }
         .projectCard()
+    }
+
+    private var analysisTitle: some View {
+        Label {
+            Text("Project analysis").font(.headline)
+        } icon: {
+            Image(systemName: "doc.text").foregroundStyle(TramaTheme.accent)
+        }
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var analysisActions: some View {
+        HStack(spacing: 8) {
+            if let report = project.analysis {
+                Button("Show Markdown", systemImage: "arrow.up.right.square") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: report.path)])
+                }
+                .help(report.path)
+            }
+            Button(action: regenerateAnalysis) {
+                Label {
+                    Text(regeneratingAnalysis ? "Regenerating…" : "Regenerate")
+                } icon: {
+                    if regeneratingAnalysis {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+            }
+            .disabled(busy)
+            .help("Replace the saved Markdown with a new analysis of the current worktree.")
+        }
+        .buttonStyle(TramaButtonStyle.secondary)
+        .fixedSize()
     }
 
     private var recent: some View {
@@ -150,14 +183,19 @@ private struct MarkdownReport: View {
         let rows = lines
         VStack(alignment: .leading, spacing: 8) {
             ForEach(rows.indices, id: \.self) { index in
-                let line = rows[index]
+                let raw = rows[index]
+                let line = raw.trimmingCharacters(in: .whitespaces)
                 if line.hasPrefix("## ") {
-                    Text(line.dropFirst(3)).font(.headline).padding(.top, index == 0 ? 0 : 7)
+                    if index != 0 { TramaDivider().padding(.vertical, 4) }
+                    Text(line.dropFirst(3)).font(.headline).accessibilityAddTraits(.isHeader)
+                } else if line.hasPrefix("### ") {
+                    Text(line.dropFirst(4)).font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 } else if line.hasPrefix("- ") {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text("•").foregroundStyle(TramaTheme.muted).accessibilityHidden(true)
                         inline(String(line.dropFirst(2)))
                     }
+                    .padding(.leading, raw.first?.isWhitespace == true ? 15 : 0)
                 } else {
                     inline(line)
                 }
@@ -168,8 +206,11 @@ private struct MarkdownReport: View {
 
     private var lines: [String] {
         markdown.split(whereSeparator: \.isNewline)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty && !$0.hasPrefix("# ") }
+            .map(String.init)
+            .filter {
+                let line = $0.trimmingCharacters(in: .whitespaces)
+                return !line.isEmpty && !line.hasPrefix("# ")
+            }
     }
 
     private func inline(_ text: String) -> Text {

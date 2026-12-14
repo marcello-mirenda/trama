@@ -36,6 +36,7 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/projects/open", s.openProject)
 	mux.HandleFunc("GET /v1/projects/{id}", s.project)
+	mux.HandleFunc("POST /v1/projects/{id}/analysis", s.project)
 	mux.HandleFunc("GET /v1/projects/{id}/files", s.readFile)
 	mux.HandleFunc("PUT /v1/projects/{id}/files", s.saveFile)
 	mux.HandleFunc("GET /v1/projects/{id}/tasks/{task}", s.task)
@@ -82,7 +83,7 @@ func (s server) openProject(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	s.writeProject(w, opened, project)
+	s.writeProject(w, opened, project, false)
 }
 
 func (s server) project(w http.ResponseWriter, r *http.Request) {
@@ -96,7 +97,7 @@ func (s server) project(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	s.writeProject(w, project, snapshot)
+	s.writeProject(w, project, snapshot, r.Method == http.MethodPost)
 }
 
 type projectResponse struct {
@@ -107,13 +108,21 @@ type projectResponse struct {
 	Warnings   []string         `json:"warnings,omitempty"`
 }
 
-func (s server) writeProject(w http.ResponseWriter, project *repository.Project, snapshot repository.Snapshot) {
+func (s server) writeProject(w http.ResponseWriter, project *repository.Project, snapshot repository.Snapshot, regenerate bool) {
 	response := projectResponse{Snapshot: snapshot, ActiveGoal: s.goals.Active(project)}
-	report, err := analysis.Load(projectdata.Directory(s.dataRoot, project.ID()), project, snapshot)
+	loadAnalysis := analysis.Load
+	if regenerate {
+		loadAnalysis = analysis.Regenerate
+	}
+	report, err := loadAnalysis(projectdata.Directory(s.dataRoot, project.ID()), project, snapshot)
 	if err == nil {
 		response.Analysis = &report
 	} else {
 		log.Printf("project analysis: %v", err)
+		if regenerate {
+			problem(w, http.StatusInternalServerError, "Trama could not save the regenerated analysis.")
+			return
+		}
 		response.Warnings = append(response.Warnings, "The Markdown analysis is unavailable in Trama's data folder.")
 	}
 	response.Tasks, err = s.goals.History(project.ID())

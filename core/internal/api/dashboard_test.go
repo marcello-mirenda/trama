@@ -82,3 +82,70 @@ func TestProjectAnalysisAndTaskSurviveRestart(t *testing.T) {
 		t.Fatalf("analysis unexpectedly appeared in the checkout: %v", err)
 	}
 }
+
+func TestRegenerateProjectAnalysisUsesCurrentWorktree(t *testing.T) {
+	root, _ := goalFixture(t)
+	api := New("test-token", t.TempDir())
+	t.Cleanup(api.Close)
+	writeFixture(t, filepath.Join(root, "README.md"), "# Project\n\nOriginal description.\n")
+	opened := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", http.StatusOK,
+		map[string]string{"path": root}))
+	if opened.Analysis == nil || !strings.Contains(opened.Analysis.Markdown, "Original description.") {
+		t.Fatalf("unexpected initial analysis: %+v", opened.Analysis)
+	}
+
+	readme := "# Project\n\nUpdated description.\n\n## Development setup\n\n## Structure\n\n" +
+		"| Path | Responsibility |\n| --- | --- |\n| `app/src` | Main application code |\n| `missing` | Stale component |\n"
+	files := map[string]string{
+		"README.md":                  readme,
+		"app/package.json":           `{"name":"example-app","engines":{"node":">=22"},"scripts":{"build":"node build.js","test":"node --test"}}`,
+		"app/src/main.ts":            "export {}\n",
+		"app/src/main.test.ts":       "export {}\n",
+		".github/workflows/test.yml": "name: Tests\n",
+		"scripts/build.sh":           "#!/bin/sh\n",
+	}
+	for path, content := range files {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(root, path)), 0700); err != nil {
+			t.Fatal(err)
+		}
+		writeFixture(t, filepath.Join(root, path), content)
+	}
+	status := fixtureGit(t, root, "status", "--porcelain")
+	projectURL := "/v1/projects/" + opened.ID
+	cached := responseAs[projectResponse](t, goalRequest(t, api, "GET", projectURL, http.StatusOK, nil))
+	if cached.Analysis == nil || *cached.Analysis != *opened.Analysis {
+		t.Fatalf("ordinary refresh replaced the saved report: %+v", cached.Analysis)
+	}
+
+	result := responseAs[projectResponse](t, goalRequest(t, api, "POST", projectURL+"/analysis", http.StatusOK, nil))
+	if result.Analysis == nil || result.Analysis.Path != opened.Analysis.Path || !result.Dirty {
+		t.Fatalf("unexpected regeneration result: %+v", result)
+	}
+	for _, expected := range []string{
+		"Updated description.", "Development setup", "## Structure and entry points", "app/src/main.ts",
+		"### Documented components", "Main application code",
+		"example-app", "Node.js `>=22`", "scripts `build`, `test`", ".github/workflows/test.yml",
+		"scripts/build.sh", "app/src/main.test.ts", "local changes present",
+	} {
+		if !strings.Contains(result.Analysis.Markdown, expected) {
+			t.Errorf("regenerated report missing %q:\n%s", expected, result.Analysis.Markdown)
+		}
+	}
+	if strings.Contains(result.Analysis.Markdown, "Original description.") {
+		t.Error("regenerated report contains the previous description")
+	}
+	if strings.Contains(result.Analysis.Markdown, "Stale component") {
+		t.Error("regenerated report includes a documented path missing from the worktree")
+	}
+	saved, err := os.ReadFile(result.Analysis.Path)
+	if err != nil || string(saved) != result.Analysis.Markdown {
+		t.Fatalf("regenerated report was not saved: %v", err)
+	}
+	reloaded := responseAs[projectResponse](t, goalRequest(t, api, "GET", projectURL, http.StatusOK, nil))
+	if reloaded.Analysis == nil || *reloaded.Analysis != *result.Analysis {
+		t.Fatalf("regenerated report was not reloaded: %+v", reloaded.Analysis)
+	}
+	if got := fixtureGit(t, root, "status", "--porcelain"); got != status {
+		t.Fatalf("regeneration changed the worktree: %s", got)
+	}
+}

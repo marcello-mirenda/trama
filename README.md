@@ -13,7 +13,7 @@ You need macOS 14 or later, the Apple command-line tools with Swift 5.9 or later
 open build/Trama.app
 ```
 
-In Trama, choose **Open Project** (⌘O) and select a folder inside a Git repository. On first open, Trama creates `Analysis.md` from the README, directory structure, manifests, and test conventions it detects locally. Later opens reload the saved Markdown. **Show Markdown** reveals the document in Finder. Use **Project Files** to browse or edit files and ⌘S to save.
+In Trama, choose **Open Project** (⌘O) and select a folder inside a Git repository. On first open, Trama creates `Analysis.md` with the README overview, repository structure, likely entry points, toolchains, build and CI files, and detected tests. Later opens reload the saved Markdown. **Regenerate** replaces the report using the current worktree. **Show Markdown** reveals it in Finder. Use **Project Files** to browse or edit files and ⌘S to save.
 
 To try a proposal, check out a branch with at least one commit and a clean worktree. Choose **New task**, select **Codex**, enter your request, and click **Start task**. You can follow the activity and stop the agent while keeping changes made so far for review. In **Tests**, you can run a command in the temporary worktree and inspect its result and log. **Accept to branch** creates a commit containing the reviewed changes on a local `trama/<id>` branch using your Git name and email. **Discard proposal** removes the worktree.
 
@@ -39,11 +39,11 @@ go test ./...
 | `core/cmd/tramad` | Child process, handshake, and HTTP listener on an ephemeral port at `127.0.0.1` |
 | `core/internal/api` | JSON API authenticated with a per-launch random token |
 | `core/internal/repository` | Project files, worktrees, diffs, and Git integration |
-| `core/internal/analysis` | Initial local analysis and loading the saved Markdown |
+| `core/internal/analysis` | Generating and loading the local Markdown analysis |
 | `core/internal/goal` | Tasks, Codex adapter, demo agent, archive, and verification |
 | `macos/Sources/Trama` | SwiftUI app, open document, process management, and HTTP client |
 
-The app sends the token to `tramad` through a pipe and reads the port from stdout. The project endpoints are `POST /v1/projects/open`, `GET /v1/projects/{id}`, and `GET` or `PUT /v1/projects/{id}/files?path=…`. The `PUT` requires the version of the content you read and returns `409` if the file changed. The file tree includes tracked regular files and untracked regular files that Git does not ignore.
+The app sends the token to `tramad` through a pipe and reads the port from stdout. Open or reload a project with `POST /v1/projects/open` or `GET /v1/projects/{id}` and regenerate its Markdown with `POST /v1/projects/{id}/analysis`. Access project files with `GET` or `PUT /v1/projects/{id}/files?path=…`. The `PUT` requires the version of the content you read and returns `409` if the file changed. The file tree includes tracked regular files and untracked regular files that Git does not ignore.
 
 The proposal workflow uses `GET /v1/agents`, `POST /v1/goals`, `GET /v1/goals/{id}/diff`, and `POST /v1/goals/{id}/cancel`, `/verify`, `/accept`, or `/discard`. The UI collects updates while Codex runs and archives them with the task. The Go service allows one open task per repository and creates its temporary worktree with a detached HEAD. On acceptance, it reconstructs the reviewed tree and atomically creates the branch and a Git ref to the exact commit. Proposal diff and merge actions are available under `/v1/projects/{id}/proposals/{proposal}`. Test results are tied to the tree that was actually tested. On normal shutdown, the service removes open worktrees and records their tasks as interrupted. [Git worktree](https://git-scm.com/docs/git-worktree), [Git update-ref](https://git-scm.com/docs/git-update-ref).
 
