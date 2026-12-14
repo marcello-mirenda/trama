@@ -286,6 +286,7 @@ struct GoalView: View {
                 if let skill = goal.skillName { Label(skill, systemImage: "sparkles") }
             }
             .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
+            if goal.agentId == "claude" { ClaudeActivityStatus(goal: goal) }
             GoalActivityView(events: goal.activity ?? [], followsLatest: true)
             HStack {
                 if workspace.goalError != nil {

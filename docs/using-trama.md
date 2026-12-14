@@ -17,6 +17,8 @@ Choose **Open Project** (⌘O) and select a folder inside a local Git repository
 
 To clarify the objective before work begins, enable **Brainstorm** in **New task** and choose **Generate questions**. Codex or Claude Code can ask up to five questions. Answer the ones that help, then choose **Start task**. Trama passes your answers to the agent and keeps them in the task history. Demo shows a sample question.
 
+For Claude Code tasks, **Activity** shows replies as they arrive, along with file reads, searches, and other tool activity. The status shows how long it has been since the last update, including while Trama waits for a response.
+
 Trama recognizes a root static site with `index.html`, npm projects with a lockfile and a build script producing a site in `dist/`, `build/` or `out/`, and `scripts/build-app.sh` producing a macOS app in `build/`. Web previews use a temporary loopback address. App previews launch in a separate instance. Quit a launched app before replacing its build.
 
 The **Tasks** page keeps a history of each objective, its summary, affected files, activity, and the latest test result when available. Choose **Review Go Changes** with **Codex** to add two review passes to a Go task, or select a committed project skill with **Claude Code**. [Skills and subagents](skills.md)

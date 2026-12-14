@@ -21,6 +21,7 @@ func (s *Service) archive(projectID string) string {
 
 func (s *Service) record(info *Info) {
 	copy := *info
+	copy.LiveActivity = ""
 	if copy.Warning == archiveWarning {
 		copy.Warning = ""
 	} else {
@@ -72,6 +73,7 @@ func (s *Service) History(projectID string) ([]Info, error) {
 	history := make([]Info, 0, len(archived))
 	for _, task := range archived {
 		task.Activity = nil
+		task.LiveActivity = ""
 		task.Feedback = nil
 		if task.Build != nil {
 			result := *task.Build

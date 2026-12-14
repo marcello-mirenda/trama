@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"trama/core/internal/goal"
+	"trama/core/internal/projectdata"
 	"trama/core/internal/repository"
 )
 
@@ -76,6 +77,78 @@ EOF
 	}
 	goalRequest(t, api, "POST", path+"/discard", http.StatusOK, nil)
 	assertOriginal(t, root, base)
+}
+
+func TestClaudeStreamsProgressBeforeCompleting(t *testing.T) {
+	root, _ := goalFixture(t)
+	signals := t.TempDir()
+	dataRoot := t.TempDir()
+	cli := filepath.Join(t.TempDir(), "claude")
+	writeFixture(t, cli, `#!/bin/sh
+set -eu
+case "$*" in *--include-partial-messages*) ;; *) exit 1 ;; esac
+cat >/dev/null
+cat <<'EOF'
+{"type":"system","subtype":"init"}
+{"type":"stream_event","event":{"type":"message_start"}}
+{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"thinking"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"Private thinking"}}}
+EOF
+while [ ! -f "$TRAMA_TEST_SIGNALS/explore" ]; do sleep 0.02; done
+cat <<'EOF'
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"read","name":"Read","input":{"file_path":"edit.txt"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"read","content":"Private file content"}]}}
+{"type":"assistant","message":{"content":[{"type":"tool_use","id":"search","name":"Grep","input":{"path":"core","pattern":"Private search pattern"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"search","content":"Private search result"}]}}
+{"type":"stream_event","event":{"type":"message_start"}}
+{"type":"stream_event","event":{"type":"content_block_start","content_block":{"type":"text"}}}
+{"type":"stream_event","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"I found the configuration loader"}}}
+{"type":"stream_event","parent_tool_use_id":"subagent","event":{"type":"content_block_delta","delta":{"type":"text_delta","text":"Private subagent text"}}}
+EOF
+while [ ! -f "$TRAMA_TEST_SIGNALS/finish" ]; do sleep 0.02; done
+cat <<'EOF'
+{"type":"assistant","message":{"content":[{"type":"text","text":"I found the configuration loader."}]}}
+{"type":"stream_event","event":{"type":"message_stop"}}
+{"type":"result","subtype":"success","result":"Finished."}
+EOF
+`)
+	if err := os.Chmod(cli, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TRAMA_CLAUDE_PATH", cli)
+	t.Setenv("TRAMA_TEST_SIGNALS", signals)
+	handler := New("test-token", dataRoot)
+	t.Cleanup(handler.Close)
+	project := responseAs[projectResponse](t, goalRequest(t, handler, "POST", "/v1/projects/open", http.StatusOK, map[string]string{"path": root}))
+	task := responseAs[goal.Info](t, goalRequest(t, handler, "POST", "/v1/goals", http.StatusCreated,
+		map[string]string{"projectId": project.ID, "prompt": "Check the configuration", "agentId": "claude"}))
+	path := "/v1/projects/" + project.ID + "/tasks/" + task.ID
+	waitForTask(t, handler, path, func(info goal.Info) bool {
+		return info.State == "running" && strings.Contains(info.LiveActivity, "analyzing the task")
+	})
+	writeFixture(t, filepath.Join(signals, "explore"), "")
+	inProgress := waitForTask(t, handler, path, func(info goal.Info) bool {
+		return info.State == "running" && info.LiveActivity == "I found the configuration loader"
+	})
+	if len(inProgress.Activity) != 3 || inProgress.Activity[1].Kind != "inspect" ||
+		inProgress.Activity[1].Detail != "edit.txt" || inProgress.Activity[1].State != "succeeded" ||
+		inProgress.Activity[2].Message != "Search project contents" || inProgress.Activity[2].Detail != "core" {
+		t.Fatalf("read and search progress not shown: %+v", inProgress.Activity)
+	}
+	archiveFile := filepath.Join(projectdata.Directory(dataRoot, project.ID), "Tasks", task.ID+".json")
+	archive, err := os.ReadFile(archiveFile)
+	if err != nil || strings.Contains(string(archive), inProgress.LiveActivity) {
+		t.Fatalf("partial progress should be transient: %v", err)
+	}
+	if body := goalRequest(t, handler, "GET", path, http.StatusOK, nil).Body.String(); strings.Contains(body, "Private") {
+		t.Fatal("activity exposed private thinking, tool arguments, tool results, or subagent deltas")
+	}
+	writeFixture(t, filepath.Join(signals, "finish"), "")
+	finished := waitForTask(t, handler, path, func(info goal.Info) bool { return info.State == "review" })
+	if finished.LiveActivity != "" || finished.Summary != "Finished." ||
+		len(finished.Activity) != 5 || finished.Activity[3].Message != "I found the configuration loader." {
+		t.Fatalf("unexpected final progress: %+v", finished)
+	}
 }
 
 func TestClaudeTaskAndBrainstormUseBedrockUserSettings(t *testing.T) {

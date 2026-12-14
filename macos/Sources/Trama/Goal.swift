@@ -58,6 +58,7 @@ struct GoalInfo: Decodable, Identifiable {
     let build: Verification?
     let verification: Verification?
     let activity: [GoalActivity]?
+    let liveActivity: String?
     let stopRequested: Bool?
 
     var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
@@ -133,6 +134,7 @@ struct GoalActivity: Decodable, Identifiable, Equatable {
         switch kind {
         case "message": "text.bubble"
         case "file": "doc.text"
+        case "inspect": "magnifyingglass"
         case "command": "terminal"
         case "check": "testtube.2"
         case "subagent": "person.crop.circle"

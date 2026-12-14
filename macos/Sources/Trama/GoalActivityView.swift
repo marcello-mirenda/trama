@@ -1,5 +1,43 @@
 import SwiftUI
 
+struct ClaudeActivityStatus: View {
+    let goal: GoalInfo
+
+    private var message: String {
+        if goal.stopRequested == true { return "Stopping Claude Code…" }
+        if let live = goal.liveActivity { return live }
+        if let active = goal.activity?.last(where: { $0.state == .running }) {
+            if let detail = active.detail { return "\(active.message) · \(detail)" }
+            return active.message
+        }
+        if goal.activity?.isEmpty != false { return "Starting Claude Code…" }
+        return "Waiting for the next update from Claude Code…"
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            ProgressView()
+                .controlSize(.small)
+                .accessibilityHidden(true)
+            Text(verbatim: message)
+                .lineLimit(4)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let lastUpdate = Date(timeIntervalSince1970: Double(goal.updatedAt) / 1000)
+                let age = Duration.seconds(max(0, context.date.timeIntervalSince(lastUpdate)))
+                Text("Last update · \(age.formatted(.time(pattern: .minuteSecond)))")
+                    .foregroundStyle(TramaTheme.muted)
+                    .monospacedDigit()
+                    .fixedSize()
+            }
+        }
+        .font(TramaTheme.font)
+        .padding(10)
+        .background(TramaTheme.panel, in: RoundedRectangle(cornerRadius: 7))
+    }
+}
+
 struct GoalActivityView: View {
     let events: [GoalActivity]
     var followsLatest = false

@@ -83,13 +83,14 @@ func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, em
 		return "", err
 	}
 	cmd, bedrock := runner.command(ctx, directory,
-		"-p", "--output-format", "stream-json", "--verbose", "--no-session-persistence",
+		"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence",
 		"--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
 		"--settings", settings,
 		"--tools", "Read,Glob,Grep,Edit,Write,Bash,Agent,TaskOutput,TaskStop",
 		"--allowedTools", "Edit(./**),Write(./**),Agent", "--disallowedTools", "mcp__*")
 	cmd.Env = append(cmd.Env, "TMPDIR="+scratch)
 	instructions := taskInstructions + " Follow relevant project guidance in CLAUDE.md or AGENTS.md if present."
+	instructions += " Give a brief user-facing update before the first tool call and when moving between investigation, implementation, and verification."
 	if runner.skillPath != "" {
 		instructions += "\nRead and follow " + runner.skillPath + " in this worktree to complete the objective."
 	}

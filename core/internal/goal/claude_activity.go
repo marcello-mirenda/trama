@@ -5,6 +5,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 type claudeStream struct {
@@ -13,6 +14,8 @@ type claudeStream struct {
 	diagnostic   string
 	tools        map[string]*claudeToolActivity
 	tasks        map[string]string
+	partialText  strings.Builder
+	lastPartial  time.Time
 }
 
 type claudeToolActivity struct {
@@ -34,12 +37,25 @@ type claudeEvent struct {
 	IsError       bool            `json:"is_error"`
 	Errors        []string        `json:"errors"`
 	Error         string          `json:"error"`
+	Event         claudePartial   `json:"event"`
 	Patch         struct {
 		Status string `json:"status"`
 	} `json:"patch"`
 	Message struct {
 		Content []claudeBlock `json:"content"`
 	} `json:"message"`
+}
+
+type claudePartial struct {
+	Type         string `json:"type"`
+	ContentBlock struct {
+		Type string `json:"type"`
+		Name string `json:"name"`
+	} `json:"content_block"`
+	Delta struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	} `json:"delta"`
 }
 
 type claudeBlock struct {
@@ -52,6 +68,7 @@ type claudeBlock struct {
 	Input     struct {
 		Command      string `json:"command"`
 		FilePath     string `json:"file_path"`
+		Path         string `json:"path"`
 		AgentType    string `json:"subagent_type"`
 		InBackground bool   `json:"run_in_background"`
 	} `json:"input"`
@@ -74,6 +91,10 @@ func (stream *claudeStream) consume(event claudeEvent, roots []string, emit func
 	switch event.Type {
 	case "system":
 		stream.system(event, emit)
+	case "stream_event":
+		if event.ParentTool == "" {
+			stream.consumePartial(event.Event, emit)
+		}
 	case "assistant":
 		if event.Error != "" {
 			stream.diagnostic = event.Error
@@ -110,6 +131,65 @@ func (stream *claudeStream) consume(event claudeEvent, roots []string, emit func
 	}
 }
 
+func (stream *claudeStream) consumePartial(event claudePartial, emit func(ActivityUpdate)) {
+	publish := func(message string) { emit(ActivityUpdate{Message: message, transient: true}) }
+	switch event.Type {
+	case "message_start", "message_stop":
+		stream.partialText.Reset()
+		if event.Type == "message_start" {
+			publish("Receiving a response from Claude Code…")
+		} else {
+			publish("")
+		}
+	case "content_block_start":
+		switch event.ContentBlock.Type {
+		case "text":
+			stream.partialText.Reset()
+			stream.lastPartial = time.Time{}
+		case "thinking", "redacted_thinking":
+			publish("Claude Code is analyzing the task…")
+		case "tool_use":
+			_, message := claudeToolLabel(event.ContentBlock.Name)
+			if message == "" {
+				message = "Preparing a tool call"
+			}
+			publish(message + "…")
+		}
+	case "content_block_delta":
+		const maxPartialBytes = 2400
+		remaining := maxPartialBytes - stream.partialText.Len()
+		if event.Delta.Type != "text_delta" || remaining <= 0 {
+			return
+		}
+		stream.partialText.WriteString(event.Delta.Text[:min(remaining, len(event.Delta.Text))])
+		if time.Since(stream.lastPartial) >= 250*time.Millisecond {
+			if text := displayText(stream.partialText.String(), 600); text != "" {
+				stream.lastPartial = time.Now()
+				publish(text)
+			}
+		}
+	}
+}
+
+func claudeToolLabel(name string) (kind, message string) {
+	switch name {
+	case "Read":
+		return "inspect", "Read a file"
+	case "Glob":
+		return "inspect", "Find project files"
+	case "Grep":
+		return "inspect", "Search project contents"
+	case "Edit", "Write", "MultiEdit":
+		return "file", "File edit"
+	case "Bash":
+		return "command", "Run a shell command"
+	case "Agent", "Task":
+		return "subagent", "Start a subagent"
+	default:
+		return "", ""
+	}
+}
+
 func (stream *claudeStream) toolStarted(block claudeBlock, parent string, roots []string, emit func(ActivityUpdate)) {
 	if block.ID == "" || stream.tools[block.ID] != nil {
 		return
@@ -121,15 +201,18 @@ func (stream *claudeStream) toolStarted(block claudeBlock, parent string, roots 
 	if parent != "" {
 		return
 	}
-	update := ActivityUpdate{itemID: "claude:" + block.ID, State: running}
+	kind, message := claudeToolLabel(block.Name)
+	if kind == "" {
+		return
+	}
+	update := ActivityUpdate{Kind: kind, Message: message, itemID: "claude:" + block.ID, State: running}
 	switch block.Name {
 	case "Bash":
 		update.Kind, update.Message = commandLabel(block.Input.Command)
-	case "Edit", "Write", "MultiEdit":
-		update.Kind, update.Message = "file", "File edit"
+	case "Read", "Edit", "Write", "MultiEdit":
 		update.Detail = projectRelativePath(block.Input.FilePath, roots)
-	default:
-		return
+	case "Glob", "Grep":
+		update.Detail = projectRelativePath(block.Input.Path, roots)
 	}
 	stream.tools[block.ID] = &claudeToolActivity{update: update}
 	emit(update)

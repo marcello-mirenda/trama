@@ -70,6 +70,7 @@ type Info struct {
 	Files          []File          `json:"files,omitempty"`
 	Verification   *Verification   `json:"verification,omitempty"`
 	Activity       []Activity      `json:"activity,omitempty"`
+	LiveActivity   string          `json:"liveActivity,omitempty"`
 	StopRequested  bool            `json:"stopRequested,omitempty"`
 }
 
@@ -90,12 +91,13 @@ const reviewGoSkillID = "review-go-changes"
 const reviewGoSkillPath = ".agents/skills/" + reviewGoSkillID + "/SKILL.md"
 
 type ActivityUpdate struct {
-	Kind     string `json:"kind"`
-	Message  string `json:"message"`
-	Detail   string `json:"detail,omitempty"`
-	State    string `json:"state,omitempty"`
-	ExitCode *int   `json:"exitCode,omitempty"`
-	itemID   string
+	Kind      string `json:"kind"`
+	Message   string `json:"message"`
+	Detail    string `json:"detail,omitempty"`
+	State     string `json:"state,omitempty"`
+	ExitCode  *int   `json:"exitCode,omitempty"`
+	itemID    string
+	transient bool
 }
 
 type Activity struct {
@@ -291,6 +293,14 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 	summary, err := runner.Run(ctx, g.worktree.Directory(), prompt, func(update ActivityUpdate) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		if update.transient {
+			if g.info.LiveActivity != update.Message {
+				g.info.LiveActivity = update.Message
+				g.info.UpdatedAt = time.Now().UnixMilli()
+			}
+			return
+		}
+		g.info.LiveActivity = ""
 		g.addEvent(update)
 		s.record(&g.info)
 	})
@@ -299,6 +309,7 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 	g.info.State = inReview
 	g.info.Outcome = "completed"
 	g.info.Summary = summary
+	g.info.LiveActivity = ""
 	unfinished := "unknown"
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
@@ -343,11 +354,13 @@ func (g *execution) addEvent(update ActivityUpdate) {
 		}
 	}
 	if len(g.info.Activity) >= maxEvents {
-		index := slices.IndexFunc(g.info.Activity, func(event Activity) bool {
-			return event.Kind == "command" && event.State != "failed" && event.State != running
-		})
+		routine := func(activity ActivityUpdate) bool {
+			return (activity.Kind == "command" || activity.Kind == "inspect") &&
+				activity.State != "failed" && activity.State != running
+		}
+		index := slices.IndexFunc(g.info.Activity, func(event Activity) bool { return routine(event.ActivityUpdate) })
 		if index < 0 {
-			if update.Kind == "command" && update.State != "failed" && update.State != running {
+			if routine(update) {
 				return
 			}
 			index = 0
