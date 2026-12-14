@@ -167,14 +167,22 @@ func validateClarifications(items []Clarification) ([]Clarification, error) {
 }
 
 func (info *Info) implementationPrompt() string {
-	if len(info.Clarifications) == 0 {
+	if len(info.Clarifications) == 0 && len(info.Feedback) == 0 {
 		return info.Prompt
 	}
 	var prompt strings.Builder
 	prompt.WriteString(info.Prompt)
-	prompt.WriteString("\n\nUse the user's brainstorm answers below to clarify the objective. The questions identify the context for each answer.\n")
+	if len(info.Clarifications) > 0 {
+		prompt.WriteString("\n\nUse the user's brainstorm answers below to clarify the objective. The questions identify the context for each answer.\n")
+	}
 	for _, item := range info.Clarifications {
 		fmt.Fprintf(&prompt, "\nQuestion: %s\nUser's answer: %s\n", item.Question, item.Answer)
+	}
+	if len(info.Feedback) > 0 {
+		prompt.WriteString("\nContinue from the current worktree changes. Apply feedback in order, giving the latest request priority.\n")
+		for _, round := range info.Feedback {
+			fmt.Fprintf(&prompt, "\nPrevious agent summary: %s\nUser feedback: %s\n", round.Summary, round.Feedback)
+		}
 	}
 	return prompt.String()
 }

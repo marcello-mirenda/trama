@@ -155,6 +155,18 @@ struct TaskDetails: View {
                         .padding(.top, 8)
                     }
                 }
+                if let rounds = task.feedback, !rounds.isEmpty {
+                    DisclosureGroup("Review history") {
+                        ForEach(rounds.indices, id: \.self) { index in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(rounds[index].summary).foregroundStyle(TramaTheme.muted)
+                                Text(rounds[index].feedback).fontWeight(.medium)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                        }
+                    }
+                }
                 if let skill = task.skillName {
                     Label(skill, systemImage: "sparkles").foregroundStyle(TramaTheme.muted)
                 }

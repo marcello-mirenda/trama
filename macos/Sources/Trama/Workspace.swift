@@ -242,6 +242,22 @@ final class Workspace: ObservableObject {
         }
     }
 
+    func reviseProposal(_ feedback: String) {
+        guard let goal, let proposal, let client = daemon?.client else { return }
+        runGoal {
+            let revised = try await client.revise(goal: goal.id, revision: proposal.revision, feedback: feedback)
+            self.setGoal(revised)
+        }
+    }
+
+    func buildPreview() {
+        guard let goal, let proposal, let client = daemon?.client else { return }
+        runGoal {
+            let result = try await client.preview(goal: goal.id, revision: proposal.revision)
+            self.mergeGoal(result)
+        }
+    }
+
     func discardProposal() {
         guard let goal, let client = daemon?.client else { return }
         runGoal {

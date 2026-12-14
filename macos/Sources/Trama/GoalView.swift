@@ -3,6 +3,7 @@ import SwiftUI
 struct GoalView: View {
     @ObservedObject var workspace: Workspace
     @Environment(\.dismiss) private var dismiss
+    @State private var feedback = ""
     @State private var prompt = ""
     @State private var confirmDiscard = false
     @State private var confirmFailedTests = false
@@ -69,6 +70,7 @@ struct GoalView: View {
             if preparingBrainstorm { await loadBrainstormQuestions() }
         }
         .onChange(of: workspace.goal?.state) {
+            if workspace.goal?.state == .running { feedback = "" }
             if workspace.goal?.state == .review && workspace.proposal == nil { workspace.refreshProposal() }
         }
         .onChange(of: availableSkills) {
@@ -80,6 +82,7 @@ struct GoalView: View {
         }
         .onChange(of: brainstorm) { brainstormError = nil }
         .onChange(of: workspace.goal?.id, initial: true) {
+            feedback = ""
             tab = .summary
             if workspace.goal == nil { skillID = nil }
             command = workspace.goal?.verification?.command ?? workspace.tasks.compactMap(\.verification).first?.command ?? ""
@@ -89,7 +92,7 @@ struct GoalView: View {
             Button("Cancel", role: .cancel) {}
             Button("Discard proposal", role: .destructive) { workspace.discardProposal() }
         } message: {
-            Text("Trama will delete the temporary worktree and its proposed changes.")
+            Text("Trama will delete the temporary worktree, proposed changes and local preview.")
         }
         .alert("Tests failed", isPresented: $confirmFailedTests) {
             Button("Cancel", role: .cancel) {}
@@ -329,6 +332,42 @@ struct GoalView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            if let command = goal.previewCommand {
+                HStack {
+                    Button("Build preview") { workspace.buildPreview() }
+                        .disabled(workspace.busy || workspace.proposal == nil)
+                    Text(command).font(.caption.monospaced()).textSelection(.enabled)
+                    if let build = goal.build, build.revision == workspace.proposal?.revision {
+                        Text(build.status.label)
+                        if let url = goal.previewURL {
+                            Button("Open preview") {
+                                if url.isFileURL {
+                                    let config = NSWorkspace.OpenConfiguration()
+                                    config.createsNewApplicationInstance = true
+                                    NSWorkspace.shared.openApplication(at: url, configuration: config)
+                                } else {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                                .disabled(workspace.busy)
+                        }
+                    }
+                }
+                if let build = goal.build, build.status != .passed, let output = build.output {
+                    ScrollView { Text(output).font(.caption.monospaced()).textSelection(.enabled) }
+                        .frame(maxHeight: 80)
+                }
+            }
+            HStack {
+                TextField("What should the agent change?", text: $feedback, axis: .vertical)
+                    .lineLimit(1...4)
+                    .textFieldStyle(.roundedBorder)
+                    .disabled(workspace.busy)
+                Button("Request changes") { workspace.reviseProposal(feedback) }
+                    .disabled(workspace.busy || workspace.proposal == nil ||
+                              feedback.utf8.count > 4096 || feedback.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
 
             HStack {
                 Button("Refresh diff", systemImage: "arrow.clockwise") { workspace.refreshProposal() }

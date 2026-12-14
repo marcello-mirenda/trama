@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"trama/core/internal/analysis"
+	"trama/core/internal/projectdata"
 	"trama/core/internal/repository"
 )
 
@@ -33,7 +35,16 @@ type Runner interface {
 	Run(ctx context.Context, directory, prompt string, emit func(ActivityUpdate)) (string, error)
 }
 
+type ReviewRound struct {
+	Summary  string `json:"summary"`
+	Feedback string `json:"feedback"`
+}
+
 type Info struct {
+	Feedback       []ReviewRound   `json:"feedback,omitempty"`
+	PreviewCommand string          `json:"previewCommand,omitempty"`
+	Build          *Verification   `json:"build,omitempty"`
+	PreviewURL     string          `json:"previewURL,omitempty"`
 	ID             string          `json:"id"`
 	ProjectID      string          `json:"projectId"`
 	AgentID        string          `json:"agentId,omitempty"`
@@ -105,13 +116,16 @@ const (
 )
 
 type execution struct {
-	mu        sync.Mutex
-	info      Info
-	worktree  *repository.Worktree
-	key       string
-	reviewed  string
-	stop      context.CancelFunc
-	nextEvent int
+	runner      Runner
+	previewDir  string
+	closeServer func()
+	mu          sync.Mutex
+	info        Info
+	worktree    *repository.Worktree
+	key         string
+	reviewed    string
+	stop        context.CancelFunc
+	nextEvent   int
 }
 
 type Service struct {
@@ -242,14 +256,15 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 		return Info{}, err
 	}
 	info := Info{
-		ID: id, ProjectID: project.ID(), AgentID: agentID, SkillID: skillID, Prompt: prompt, Branch: worktree.Branch(), BaseCommit: worktree.BaseCommit(),
+		PreviewCommand: analysis.PreviewCommand(projectdata.Directory(s.dataRoot, project.ID())),
+		ID:             id, ProjectID: project.ID(), AgentID: agentID, SkillID: skillID, Prompt: prompt, Branch: worktree.Branch(), BaseCommit: worktree.BaseCommit(),
 		Clarifications: clarifications,
 		State:          running, Outcome: running, Summary: "The agent is preparing the proposal.",
 		CreatedAt: started, UpdatedAt: time.Now().UnixMilli(),
 	}
 	s.record(&info)
 	runCtx, stop := context.WithCancel(s.runContext)
-	g := &execution{info: info, worktree: worktree, key: key, stop: stop}
+	g := &execution{runner: runner, info: info, worktree: worktree, key: key, stop: stop}
 	s.mu.Lock()
 	s.goals[id] = g
 	s.active[key] = id
@@ -267,7 +282,10 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 
 func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 	defer g.stop()
-	summary, err := runner.Run(ctx, g.worktree.Directory(), g.info.implementationPrompt(), func(update ActivityUpdate) {
+	g.mu.Lock()
+	prompt := g.info.implementationPrompt()
+	g.mu.Unlock()
+	summary, err := runner.Run(ctx, g.worktree.Directory(), prompt, func(update ActivityUpdate) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		g.addEvent(update)
@@ -407,6 +425,12 @@ func (s *Service) Review(ctx context.Context, id string) (repository.Proposal, e
 	g.reviewed = ""
 	proposal, err := g.worktree.Review(ctx)
 	if err == nil {
+		if g.info.Revision != proposal.Revision {
+			if err := g.clearPreview(); err != nil {
+				return repository.Proposal{}, err
+			}
+			g.info.Build = nil
+		}
 		g.info.Revision = proposal.Revision
 		g.info.Files = make([]File, 0, len(proposal.Files))
 		for _, file := range proposal.Files {
@@ -438,6 +462,9 @@ func (s *Service) Accept(ctx context.Context, id, revision string, confirmFailed
 		return Info{}, ErrConfirmTests
 	}
 	ctx = context.WithoutCancel(ctx)
+	if err := g.clearPreview(); err != nil {
+		return Info{}, err
+	}
 	proposal, err := g.worktree.SaveProposal(ctx, id, revision)
 	if err != nil {
 		return Info{}, err
@@ -494,6 +521,9 @@ func (s *Service) Discard(ctx context.Context, id string) (Info, error) {
 	if g.info.State != inReview {
 		return Info{}, ErrClosedGoal
 	}
+	if err := g.clearPreview(); err != nil {
+		return Info{}, err
+	}
 	if err := g.worktree.Remove(context.WithoutCancel(ctx)); err != nil {
 		return Info{}, err
 	}
@@ -516,6 +546,9 @@ func (s *Service) Close() {
 	s.mu.Unlock()
 	for _, g := range goals {
 		g.mu.Lock()
+		if err := g.clearPreview(); err != nil {
+			log.Printf("preview cleanup: %v", err)
+		}
 		if err := g.worktree.Remove(context.Background()); err != nil {
 			log.Printf("worktree cleanup at shutdown: %v", err)
 		}
@@ -545,4 +578,69 @@ func (s *Service) finish(g *execution, state string) Info {
 	delete(s.active, g.key)
 	s.mu.Unlock()
 	return g.info
+}
+
+func (s *Service) Revise(ctx context.Context, id, revision, message string) (Info, error) {
+	message, err := validatePrompt(message)
+	if err != nil {
+		return Info{}, err
+	}
+	g, err := s.lookup(id)
+	if err != nil {
+		return Info{}, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.checkRevision(ctx, revision); err != nil {
+		return Info{}, err
+	}
+	if err := g.clearPreview(); err != nil {
+		return Info{}, err
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return Info{}, ErrServiceClosed
+	}
+	s.runs.Add(1)
+	s.mu.Unlock()
+	runCtx, stop := context.WithCancel(s.runContext)
+	g.stop = stop
+	g.reviewed = ""
+	g.info.Revision = ""
+	g.info.Files = nil
+	g.info.Verification = nil
+	g.info.Build = nil
+	g.info.StopRequested = false
+	g.info.Feedback = append(g.info.Feedback, ReviewRound{Summary: g.info.Summary, Feedback: message})
+	// CLI item identifiers are local to a single agent invocation.
+	g.info.Activity = slices.Clone(g.info.Activity)
+	for i := range g.info.Activity {
+		g.info.Activity[i].itemID = ""
+	}
+	g.addEvent(ActivityUpdate{Kind: "status", Message: "Review feedback: " + message})
+	g.info.State, g.info.Outcome, g.info.Summary = running, running, "Revising the proposal."
+	s.record(&g.info)
+	go func() {
+		defer s.runs.Done()
+		s.run(runCtx, g, g.runner)
+	}()
+	return g.info, nil
+}
+
+func (g *execution) checkRevision(ctx context.Context, revision string) error {
+	if g.info.State != inReview {
+		return ErrClosedGoal
+	}
+	if revision == "" || revision != g.reviewed {
+		return ErrReviewNeeded
+	}
+	tree, err := g.worktree.Tree(ctx)
+	if err != nil {
+		return err
+	}
+	if tree != revision {
+		return repository.ErrProposalChanged
+	}
+	return nil
 }

@@ -1,5 +1,10 @@
 import Foundation
 
+struct ReviewRound: Decodable {
+    let summary: String
+    let feedback: String
+}
+
 struct GoalInfo: Decodable, Identifiable {
     enum State: String, Decodable {
         case running, review, queued, accepted, discarded, interrupted
@@ -48,6 +53,10 @@ struct GoalInfo: Decodable, Identifiable {
     let updatedAt: Int64
     var revision: String?
     var files: [TaskFile]?
+    let feedback: [ReviewRound]?
+    let previewCommand: String?
+    let previewURL: URL?
+    let build: Verification?
     let verification: Verification?
     let activity: [GoalActivity]?
     let stopRequested: Bool?

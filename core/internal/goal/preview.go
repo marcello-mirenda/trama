@@ -1,0 +1,140 @@
+package goal
+
+import (
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"trama/core/internal/analysis"
+)
+
+func (g *execution) clearPreview() error {
+	if g.closeServer != nil {
+		g.closeServer()
+		g.closeServer = nil
+	}
+	g.info.PreviewURL = ""
+	if g.previewDir != "" {
+		if err := os.RemoveAll(g.previewDir); err != nil {
+			return err
+		}
+		g.previewDir = ""
+	}
+	return nil
+}
+
+func (s *Service) Preview(ctx context.Context, id, revision string) (Info, error) {
+	g, err := s.lookup(id)
+	if err != nil {
+		return Info{}, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if err := g.checkRevision(ctx, revision); err != nil {
+		return Info{}, err
+	}
+	cmd := g.info.PreviewCommand
+	if cmd == "" {
+		return Info{}, ErrInvalidCommand
+	}
+	if err := g.clearPreview(); err != nil {
+		return Info{}, err
+	}
+	dir, err := os.MkdirTemp("", "trama-preview-")
+	if err != nil {
+		return Info{}, err
+	}
+	g.previewDir = dir
+	if err := g.worktree.ExportReviewed(ctx, dir); err != nil {
+		return Info{}, errors.Join(err, g.clearPreview())
+	}
+	result := Verification{Command: cmd, Revision: revision, Status: passed, FinishedAt: time.Now().UnixMilli()}
+	if cmd != analysis.StaticSite {
+		result = verify(ctx, dir, cmd, revision)
+	}
+	if result.Status == passed {
+		if err := g.openPreview(); err != nil {
+			result.Status = "failed"
+			result.Output += "\n" + err.Error()
+		}
+	}
+	if result.Status != passed {
+		if err := g.clearPreview(); err != nil {
+			return Info{}, err
+		}
+	}
+	g.info.Build = &result
+	g.info.UpdatedAt = result.FinishedAt
+	s.record(&g.info)
+	return g.info, nil
+}
+
+func (g *execution) openPreview() error {
+	dir := g.previewDir
+	switch g.info.PreviewCommand {
+	case analysis.AppBuild:
+		apps, _ := filepath.Glob(filepath.Join(dir, "build", "*.app"))
+		if len(apps) == 0 {
+			return errors.New("Expected an application under build/")
+		}
+		g.info.PreviewURL = (&url.URL{Scheme: "file", Path: apps[0]}).String()
+		return nil
+	case analysis.WebBuild:
+		for _, name := range []string{"dist", "build", "out"} {
+			candidate := filepath.Join(dir, name)
+			if info, err := os.Lstat(candidate); err != nil || !info.IsDir() {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(candidate, "index.html")); err == nil {
+				dir = candidate
+				break
+			}
+		}
+		if dir == g.previewDir {
+			return errors.New("Expected index.html in dist/, build/ or out/")
+		}
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	if _, err := root.Stat("index.html"); err != nil {
+		root.Close()
+		return err
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		root.Close()
+		return err
+	}
+	files := http.FileServerFS(root.FS())
+	host := listener.Addr().String()
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Serve site files only, without directory listings or hidden paths.
+		if r.Host != host || strings.Contains(r.URL.Path, "/.") || (r.Method != "GET" && r.Method != "HEAD") {
+			http.NotFound(w, r)
+			return
+		}
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if strings.HasSuffix(r.URL.Path, "/") {
+			name += "index.html"
+		}
+		info, err := root.Stat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			http.NotFound(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	server := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}
+	g.closeServer = func() { server.Close(); listener.Close(); root.Close() }
+	go server.Serve(listener)
+	g.info.PreviewURL = "http://" + host + "/"
+	return nil
+}

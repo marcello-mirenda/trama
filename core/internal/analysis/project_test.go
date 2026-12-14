@@ -53,3 +53,19 @@ func TestLoadMarkdownLimits(t *testing.T) {
 		})
 	}
 }
+
+func TestPreviewRecipeAllowlist(t *testing.T) {
+	dir := t.TempDir()
+	for _, cmd := range []string{AppBuild, WebBuild, StaticSite, "other command"} {
+		if err := os.WriteFile(filepath.Join(dir, "Analysis.md"), []byte(buildPrefix+code(cmd)), 0600); err != nil {
+			t.Fatal(err)
+		}
+		want := cmd
+		if cmd == "other command" {
+			want = ""
+		}
+		if got := PreviewCommand(dir); got != want {
+			t.Fatalf("recipe %q got %q", cmd, got)
+		}
+	}
+}

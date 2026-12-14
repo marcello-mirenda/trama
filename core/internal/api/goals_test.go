@@ -3,13 +3,16 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"trama/core/internal/goal"
 	"trama/core/internal/repository"
@@ -282,4 +285,160 @@ func assertDiff(t *testing.T, proposal repository.Proposal, updatedText string) 
 			t.Fatalf("unexpected patch: %+v", got)
 		}
 	}
+}
+
+func TestRepeatedReviewAndLocalPreview(t *testing.T) {
+	root, _ := goalFixture(t)
+	writeFixture(t, filepath.Join(root, "index.html"), "original")
+	fixtureGit(t, root, "add", ".")
+	fixtureGit(t, root, "commit", "-m", "site")
+	base := fixtureGit(t, root, "rev-parse", "HEAD")
+	api := newHandler("test-token", runnerFunc(func(_ context.Context, dir, prompt string) (string, error) {
+		file := filepath.Join(dir, "index.html")
+		old, err := os.ReadFile(file)
+		if err != nil {
+			return "", err
+		}
+		return "updated", os.WriteFile(file, append(old, prompt...), 0644)
+	}), t.TempDir())
+	defer api.Close()
+	project := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", 200, map[string]string{"path": root}))
+	g := responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", 201, map[string]any{"projectId": project.ID, "prompt": "initial", "clarifications": []goal.Clarification{{Question: "Which?", Answer: "blue"}}}))
+	path := "/v1/goals/" + g.ID
+	var last string
+	for i, message := range []string{"first", "second", ""} {
+		diff := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", path+"/diff", 200, nil))
+		req := map[string]string{"revision": diff.Revision}
+		for range 2 {
+			preview := responseAs[goal.Info](t, goalRequest(t, api, "POST", path+"/preview", 200, req))
+			if last != "" {
+				if resp, err := http.Get(last); err == nil {
+					resp.Body.Close()
+					t.Fatal("old preview still running")
+				}
+			}
+			last = preview.PreviewURL
+			resp, err := http.Get(last)
+			if err != nil {
+				t.Fatalf("%v %+v", err, preview)
+			}
+			data, err := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if err != nil || !strings.HasPrefix(string(data), "originalinitial") || strings.Count(string(data), "blue") != i+1 || strings.Count(string(data), "Previous agent summary: updated") != i*(i+1)/2 || i == 2 && (!strings.Contains(string(data), "second") || strings.Count(string(data), "first") != 2) {
+				t.Fatalf("unexpected preview %q", data)
+			}
+		}
+		if message == "" {
+			break
+		}
+		goalRequest(t, api, "POST", path+"/verify", 200, map[string]string{"command": "true"})
+		goalRequest(t, api, "POST", path+"/revise", 400, map[string]string{"revision": diff.Revision, "feedback": " "})
+		goalRequest(t, api, "POST", path+"/revise", 409, map[string]string{"revision": "stale", "feedback": message})
+		req["feedback"] = message
+		running := responseAs[goal.Info](t, goalRequest(t, api, "POST", path+"/revise", 200, req))
+		if running.ID != g.ID || running.State != "running" || running.Verification != nil || running.Revision != "" || running.Build != nil || running.PreviewURL != "" {
+			t.Fatalf("stale revision: %+v", running)
+		}
+		deadline := time.Now().Add(5 * time.Second)
+		for running.State == "running" {
+			if time.Now().After(deadline) {
+				t.Fatal("revision timed out")
+			}
+			time.Sleep(10 * time.Millisecond)
+			running = responseAs[goal.Info](t, goalRequest(t, api, "GET", "/v1/projects/"+project.ID+"/tasks/"+g.ID, 200, nil))
+		}
+		goalRequest(t, api, "POST", path+"/preview", 409, map[string]string{"revision": diff.Revision})
+	}
+	goalRequest(t, api, "POST", path+"/discard", 200, nil)
+	if resp, err := http.Get(last); err == nil {
+		resp.Body.Close()
+		t.Fatal("discard left preview running")
+	}
+	assertOriginal(t, root, base)
+}
+
+func TestAppPreviewLifecycle(t *testing.T) {
+	root, _ := goalFixture(t)
+	scripts := filepath.Join(root, "scripts")
+	if err := os.Mkdir(scripts, 0755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nset -e\nmkdir -p build/Test.app\ncp edit.txt build/Test.app/content\nif [ \"$FAIL_BUILD\" = yes ]; then echo broken; exit 1; fi\n"
+	if err := os.WriteFile(filepath.Join(scripts, "build-app.sh"), []byte(script), 0755); err != nil {
+		t.Fatal(err)
+	}
+	fixtureGit(t, root, "add", ".")
+	fixtureGit(t, root, "commit", "-m", "app")
+	base := fixtureGit(t, root, "rev-parse", "HEAD")
+	api := newHandler("test-token", runnerFunc(func(_ context.Context, dir, prompt string) (string, error) {
+		return "updated", os.WriteFile(filepath.Join(dir, "edit.txt"), []byte(prompt), 0644)
+	}), t.TempDir())
+	defer api.Close()
+	project := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", 200, map[string]string{"path": root}))
+	for _, decision := range []string{"discard", "accept"} {
+		g := responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", 201, map[string]string{"projectId": project.ID, "prompt": "reviewed"}))
+		path := "/v1/goals/" + g.ID
+		diff := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", path+"/diff", 200, nil))
+		req := map[string]string{"revision": diff.Revision}
+		build := func() goal.Info {
+			return responseAs[goal.Info](t, goalRequest(t, api, "POST", path+"/preview", 200, req))
+		}
+		t.Setenv("FAIL_BUILD", "yes")
+		if failed := build(); failed.Build == nil || failed.Build.Status != "failed" || failed.PreviewURL != "" || !strings.Contains(failed.Build.Output, "broken") {
+			t.Fatalf("failure: %+v", failed)
+		}
+		t.Setenv("FAIL_BUILD", "no")
+		var last string
+		checkRemoved := func() {
+			if last != "" {
+				if _, err := os.Stat(last); !os.IsNotExist(err) {
+					t.Fatalf("artifact left at %s", last)
+				}
+			}
+		}
+		for range 2 {
+			result := build()
+			checkRemoved()
+			app, err := url.Parse(result.PreviewURL)
+			if err != nil || app.Scheme != "file" {
+				t.Fatalf("preview: %+v", result)
+			}
+			last = app.Path
+			content, err := os.ReadFile(filepath.Join(last, "content"))
+			if err != nil || string(content) != "reviewed" {
+				t.Fatalf("content %q: %v", content, err)
+			}
+		}
+		closed := responseAs[goal.Info](t, goalRequest(t, api, "POST", path+"/"+decision, 200, req))
+		checkRemoved()
+		if decision == "accept" && fixtureGit(t, root, "rev-parse", closed.Commit+"^{tree}") != diff.Revision {
+			t.Fatal("accepted build artifacts")
+		}
+		assertOriginal(t, root, base)
+	}
+}
+
+func TestAnalyzeNpmPreview(t *testing.T) {
+	root, _ := goalFixture(t)
+	api := newHandler("test-token", goal.DemoRunner{}, t.TempDir())
+	defer api.Close()
+	manifest := filepath.Join(root, "package.json")
+	writeFixture(t, manifest, `{"scripts":{"build":"vite build"}}`)
+	project := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", 200, map[string]string{"path": root}))
+	check := func(want bool) {
+		t.Helper()
+		if project.Analysis == nil || strings.Contains(project.Analysis.Markdown, "npm ci && npm run build") != want {
+			t.Fatalf("expected preview %v, got %+v", want, project.Analysis)
+		}
+	}
+	check(false)
+	writeFixture(t, filepath.Join(root, "package-lock.json"), "{}")
+	regenerate := func() {
+		project = responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/"+project.ID+"/analysis", 200, nil))
+	}
+	regenerate()
+	check(true)
+	writeFixture(t, manifest, "{}")
+	regenerate()
+	check(false)
 }

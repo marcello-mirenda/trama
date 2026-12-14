@@ -24,6 +24,7 @@ The app starts `tramad` and sends a per-launch random token over a pipe. The dae
 | List available agents and project skill options | `GET /v1/agents?projectId=<id>` |
 | Start a task | `POST /v1/goals` |
 | Inspect the proposal | `GET /v1/goals/{id}/diff` |
+| Continue the task or build a local preview | POST /v1/goals/{id}/revise with revision and feedback, or POST /v1/goals/{id}/preview with revision |
 | Stop, test, accept, or discard a task | `POST /v1/goals/{id}/cancel`, `/verify`, `/accept`, or `/discard` |
 | Inspect a proposal branch | `GET /v1/projects/{id}/proposals/{proposal}/diff` |
 | Merge or restore a proposal branch | `POST /v1/projects/{id}/proposals/{proposal}/merge` or `/restore` |

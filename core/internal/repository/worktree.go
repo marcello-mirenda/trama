@@ -241,3 +241,8 @@ func branchError(err error) error {
 	}
 	return err
 }
+
+func (w *Worktree) ExportReviewed(ctx context.Context, dir string) error {
+	_, err := git(ctx, w.path, "checkout-index", "--all", "--prefix="+dir+"/")
+	return err
+}

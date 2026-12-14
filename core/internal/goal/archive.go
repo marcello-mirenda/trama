@@ -72,6 +72,12 @@ func (s *Service) History(projectID string) ([]Info, error) {
 	history := make([]Info, 0, len(archived))
 	for _, task := range archived {
 		task.Activity = nil
+		task.Feedback = nil
+		if task.Build != nil {
+			result := *task.Build
+			result.Output = ""
+			task.Build = &result
+		}
 		if task.Verification != nil {
 			result := *task.Verification
 			result.Output = ""

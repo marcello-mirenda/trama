@@ -162,3 +162,25 @@ func (s server) discardGoal(w http.ResponseWriter, r *http.Request) {
 	closed, err := s.goals.Discard(r.Context(), r.PathValue("id"))
 	respond(w, closed, err)
 }
+
+func (s server) reviseGoal(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Revision string `json:"revision"`
+		Feedback string `json:"feedback"`
+	}
+	if !decode(w, r, 6*goal.MaxPromptBytes+1024, &req) {
+		return
+	}
+	info, err := s.goals.Revise(r.Context(), r.PathValue("id"), req.Revision, req.Feedback)
+	respond(w, info, err)
+}
+func (s server) previewGoal(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Revision string `json:"revision"`
+	}
+	if !decode(w, r, 1024, &req) {
+		return
+	}
+	info, err := s.goals.Preview(r.Context(), r.PathValue("id"), req.Revision)
+	respond(w, info, err)
+}

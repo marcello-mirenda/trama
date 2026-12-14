@@ -235,6 +235,16 @@ struct LocalClient {
         return try await request("POST", "/v1/goals/\(goal)/accept", body: body)
     }
 
+    func revise(goal: String, revision: String, feedback: String) async throws -> GoalInfo {
+        let body = try JSONEncoder().encode(["revision": revision, "feedback": feedback])
+        return try await request("POST", "/v1/goals/\(goal)/revise", body: body)
+    }
+
+    func preview(goal: String, revision: String) async throws -> GoalInfo {
+        let body = try JSONEncoder().encode(["revision": revision])
+        return try await request("POST", "/v1/goals/\(goal)/preview", body: body, timeout: 115)
+    }
+
     func discard(goal: String) async throws -> GoalInfo {
         try await request("POST", "/v1/goals/\(goal)/discard")
     }

@@ -58,6 +58,8 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("GET /v1/goals/{id}/diff", s.reviewGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/accept", s.acceptGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/discard", s.discardGoal)
+	mux.HandleFunc("POST /v1/goals/{id}/revise", s.reviseGoal)
+	mux.HandleFunc("POST /v1/goals/{id}/preview", s.previewGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/verify", s.verifyGoal)
 	authenticated := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
