@@ -1,8 +1,13 @@
 import AppKit
 import SwiftUI
 
+private enum Theme: String {
+    case light, black
+}
+
 @main
 struct TramaApp: App {
+    @AppStorage("theme") private var theme: Theme = .black
     @StateObject private var workspace = Workspace()
     @NSApplicationDelegateAdaptor private var delegate: TramaAppDelegate
 
@@ -11,7 +16,7 @@ struct TramaApp: App {
             ProjectView(workspace: workspace)
                 .environment(\.locale, Locale(identifier: "en"))
                 .font(TramaTheme.font)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(theme == .light ? .light : .dark)
                 .foregroundStyle(TramaTheme.text)
                 .tint(TramaTheme.accent)
                 .frame(minWidth: 740, minHeight: 470)
@@ -19,6 +24,13 @@ struct TramaApp: App {
         }
         .defaultSize(width: 1120, height: 720)
         .commands {
+            CommandGroup(after: .toolbar) {
+                Picker("Theme", selection: $theme) {
+                    Text("Light").tag(Theme.light)
+                    Text("Black").tag(Theme.black)
+                }
+                .pickerStyle(.menu)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Open Project…") { workspace.request(.chooseProject) }
                     .keyboardShortcut("o")

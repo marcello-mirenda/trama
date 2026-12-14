@@ -1,5 +1,7 @@
 # Using Trama
 
+Choose **View → Theme → Light** or **Black** to change the app and editor together. Trama starts in Black and remembers your choice across launches.
+
 ## Open a project
 
 Choose **Open Project** (⌘O) and select a folder inside a local Git repository. The overview shows the project analysis and recent tasks. On the first open, Trama writes an `Analysis.md` with the README overview, repository structure, likely entry points, toolchains, build and CI files, and detected tests. Subsequent visits load that report. Use **Regenerate** to update it from the current working tree or **Show Markdown** to reveal the file in Finder.

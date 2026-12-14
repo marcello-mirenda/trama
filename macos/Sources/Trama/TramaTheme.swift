@@ -19,25 +19,36 @@ enum TramaTheme {
         return CTFontCreateWithGraphicsFont(face, size, nil, nil) as NSFont
     }
 
-    static let canvas = Color(red: 0.047, green: 0.067, blue: 0.071)
-    static let sidebar = Color(red: 0.063, green: 0.090, blue: 0.094)
-    static let panel = Color(red: 0.086, green: 0.118, blue: 0.125)
-    static let raised = Color(red: 0.125, green: 0.173, blue: 0.180)
-    static let border = Color(red: 0.204, green: 0.275, blue: 0.282)
-    static let text = Color(red: 0.906, green: 0.949, blue: 0.937)
-    static let muted = Color(red: 0.631, green: 0.710, blue: 0.706)
+    // Resolve at draw time so native text views can retain their color objects.
+    private static func adaptive(light: UInt32, black: UInt32) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let rgb = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? black : light
+            return NSColor(srgbRed: CGFloat(rgb >> 16) / 255,
+                           green: CGFloat((rgb >> 8) & 0xff) / 255,
+                           blue: CGFloat(rgb & 0xff) / 255,
+                           alpha: 1)
+        }
+    }
+
+    static let canvas = Color(nsColor: adaptive(light: 0xf4f8f8, black: 0x000000))
+    static let sidebar = Color(nsColor: adaptive(light: 0xe9f0f0, black: 0x101718))
+    static let panel = Color(nsColor: adaptive(light: 0xffffff, black: 0x161e20))
+    static let raised = Color(nsColor: adaptive(light: 0xe0ebeb, black: 0x202c2e))
+    static let border = Color(nsColor: adaptive(light: 0xb3c6c7, black: 0x344648))
+    static let text = Color(nsColor: adaptive(light: 0x142728, black: 0xe7f2ef))
+    static let muted = Color(nsColor: adaptive(light: 0x465e60, black: 0xa1b5b4))
     static let accent = Color(nsColor: accentInk)
     static let selection = accent.opacity(0.18)
-    static let warning = Color(red: 0.965, green: 0.749, blue: 0.435)
+    static let warning = Color(nsColor: adaptive(light: 0x804600, black: 0xf6bf6f))
     static let success = Color(nsColor: additionInk)
     static let failure = Color(nsColor: removalInk)
     static let editor = Color(nsColor: editorBackground)
 
-    static let editorBackground = NSColor(srgbRed: 0.035, green: 0.055, blue: 0.059, alpha: 1)
-    static let editorInk = NSColor(srgbRed: 0.851, green: 0.918, blue: 0.902, alpha: 1)
-    static let accentInk = NSColor(srgbRed: 0.412, green: 0.894, blue: 0.875, alpha: 1)
-    static let additionInk = NSColor(srgbRed: 0.529, green: 0.859, blue: 0.569, alpha: 1)
-    static let removalInk = NSColor(srgbRed: 0.973, green: 0.573, blue: 0.635, alpha: 1)
+    static let editorBackground = adaptive(light: 0xffffff, black: 0x000000)
+    static let editorInk = adaptive(light: 0x193032, black: 0xd9eae6)
+    static let accentInk = adaptive(light: 0x006260, black: 0x69e4df)
+    static let additionInk = adaptive(light: 0x18632d, black: 0x87db91)
+    static let removalInk = adaptive(light: 0xa32340, black: 0xf892a2)
 }
 
 struct TramaDivider: View {
