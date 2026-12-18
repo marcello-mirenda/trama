@@ -144,6 +144,12 @@ private struct ActivityLine: View {
                 if let detail = event.detail {
                     Text(detail).font(TramaTheme.font).foregroundStyle(TramaTheme.muted).textSelection(.enabled)
                 }
+                if let model = event.model {
+                    Text(model).font(TramaTheme.font).foregroundStyle(TramaTheme.muted).textSelection(.enabled)
+                }
+                if let requested = event.requestedModel, requested != event.model {
+                    Text("Requested model · \(requested)").font(TramaTheme.font).foregroundStyle(TramaTheme.muted).textSelection(.enabled)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let state = event.state {

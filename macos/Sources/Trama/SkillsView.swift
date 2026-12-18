@@ -6,6 +6,7 @@ struct SkillsView: View {
 
     @State private var creating = false
     @State private var deleting = false
+    @State private var editingReviewerModels = false
 
     private var selection: Binding<String?> {
         Binding {
@@ -20,6 +21,9 @@ struct SkillsView: View {
             HStack {
                 Text("Skills").font(TramaTheme.emphasis)
                 Spacer()
+                if openSkill?.path == ".agents/skills/review-go-changes/SKILL.md" {
+                    Button("Reviewer models…", systemImage: "person.2") { editingReviewerModels = true }
+                }
                 if openSkill != nil {
                     Button("Delete Skill", systemImage: "trash", role: .destructive) { deleting = true }
                 }
@@ -60,6 +64,11 @@ struct SkillsView: View {
                 creating = false
                 workspace.request(.createSkill(path))
             }
+        }
+        .sheet(isPresented: $editingReviewerModels) {
+            ExecutionSettingsEditor(agent: "codex", settings: workspace.project?.executionProfile?.codex ?? ExecutionSettings(),
+                                    showsReviewers: true, reviewersOnly: true,
+                                    save: { try await workspace.saveExecutionSettings($0, agent: "codex") })
         }
         .alert("Delete skill?", isPresented: $deleting, presenting: openSkill) { skill in
             Button("Delete", role: .destructive) { workspace.deleteSkill(skill) }

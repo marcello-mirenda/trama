@@ -19,7 +19,7 @@ func (s *Service) archive(projectID string) string {
 	return filepath.Join(projectdata.Directory(s.dataRoot, projectID), "Tasks")
 }
 
-func (s *Service) record(info *Info) {
+func (s *Service) record(info *Info) error {
 	copy := *info
 	copy.LiveActivity = ""
 	if copy.Warning == archiveWarning {
@@ -34,12 +34,13 @@ func (s *Service) record(info *Info) {
 	if err != nil {
 		log.Printf("task archive: %v", err)
 		info.Warning = strings.TrimSpace(copy.Warning + " " + archiveWarning)
-		return
+		return err
 	}
 	info.Warning = copy.Warning
+	return nil
 }
 
-func (s *Service) History(projectID string) ([]Info, error) {
+func (s *Service) archivedTasks(projectID string) (map[string]Info, error) {
 	archived := make(map[string]Info)
 	entries, err := os.ReadDir(s.archive(projectID))
 	if errors.Is(err, os.ErrNotExist) {
@@ -57,10 +58,15 @@ func (s *Service) History(projectID string) ([]Info, error) {
 		}
 		archived[id] = info
 	}
+	return archived, err
+}
+
+func (s *Service) History(projectID string) ([]Info, error) {
+	archived, err := s.archivedTasks(projectID)
 	s.mu.Lock()
 	local := make([]*execution, 0, len(s.goals))
 	for _, task := range s.goals {
-		if task.info.ProjectID == projectID {
+		if task.project.ID() == projectID {
 			local = append(local, task)
 		}
 	}
@@ -75,6 +81,12 @@ func (s *Service) History(projectID string) ([]Info, error) {
 		task.Activity = nil
 		task.LiveActivity = ""
 		task.Feedback = nil
+		task.SavedDiff = nil
+		task.AutomaticRevisions = nil
+		task.CheckResults = slices.Clone(task.CheckResults)
+		for i := range task.CheckResults {
+			task.CheckResults[i].Result.Output = ""
+		}
 		if task.Build != nil {
 			result := *task.Build
 			result.Output = ""
@@ -128,10 +140,6 @@ func (s *Service) readTask(projectID, id string) (Info, error) {
 	}
 	if info.ID != id || info.ProjectID != projectID {
 		return Info{}, ErrUnknownGoal
-	}
-	if info.State == inReview || info.State == running {
-		info.State = interrupted
-		info.WorktreePath = ""
 	}
 	return info, nil
 }

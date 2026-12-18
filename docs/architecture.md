@@ -28,6 +28,10 @@ The app starts `tramad` and sends a per-launch random token over a pipe. The dae
 | Continue the task or build a local preview | POST /v1/goals/{id}/revise with revision and feedback, or POST /v1/goals/{id}/preview with revision |
 | Stop a running preview | `DELETE /v1/goals/{id}/preview` |
 | Stop, restart, test, accept, or discard a task | `POST /v1/goals/{id}/cancel`, `/restart`, `/verify`, `/accept`, or `/discard` |
+| Read or save a project's verification profile | `GET` or `PUT /v1/projects/{id}/verification-profile` |
+| Read or save a project's execution profile | `GET` or `PUT /v1/projects/{id}/execution-profile` |
+| Run all configured checks or one check | `POST /v1/goals/{id}/verify-profile` with `revision` and an optional `checkId` |
+| Save or remove a review comment | `PUT` or `DELETE /v1/goals/{id}/comments/{comment}` |
 | Inspect a proposal branch | `GET /v1/projects/{id}/proposals/{proposal}/diff` |
 | Merge or restore a proposal branch | `POST /v1/projects/{id}/proposals/{proposal}/merge` or `/restore` |
 | Prepare or create a pull request | `GET` or `POST /v1/projects/{id}/proposals/{proposal}/pull-request` |
@@ -38,9 +42,15 @@ Project snapshots and task reviews include `localCommands` with detected setup, 
 
 ## Task lifecycle
 
-The Go service supports concurrent tasks in a repository. Each task has its own detached worktree at the target branch's current commit, agent process and review state. Project snapshots list tasks by ID. The daemon collects normalized activity events while the agent runs and archives them with the task. The proposal diff comes from the worktree relative to its base. A task enters review with an outcome of `completed`, `interrupted`, or `failed`, with any partial changes available in the diff. Restarting a task in review starts a new invocation of the same agent in its existing worktree, preserving partial changes, clarification answers, feedback and activity. Prior review, test and preview results are invalidated. During normal shutdown, the service removes open worktrees and records their tasks as interrupted. [Git worktree](https://git-scm.com/docs/git-worktree)
+The Go service supports concurrent tasks in a repository. Each task has its own detached worktree at the target branch's current commit, agent process and review state. Project snapshots list tasks by ID. The daemon collects normalized activity events while the agent runs and archives them with the task. The proposal diff comes from the worktree relative to its base. A task enters review with an outcome of `completed`, `interrupted`, or `failed`, with any partial changes available in the diff. Restarting a task in review starts a new invocation of the same agent in its existing worktree, preserving partial changes, clarification answers, feedback and activity. Profile check results retain their original revision, while the custom test and preview are reset. [Git worktree](https://git-scm.com/docs/git-worktree)
+
+Open tasks use worktrees in Trama's project data folder. During shutdown, the service stops agent processes and previews and keeps their worktrees and archives. Opening a project validates each saved worktree registration and reconstructs its latest review, including comments and test results. Interrupted runs wait for an explicit restart. An exclusive file lock prevents a second daemon from attaching while a worktree is still in use. If a checkout is missing, its last saved diff and history remain available.
 
 Accepting a proposal reconstructs the reviewed tree and atomically creates a local branch and a Git ref to the exact commit. Merging is a separate operation. Tests compare the proposal branch with the reviewed tree, check that acceptance preserves `HEAD` and the checked-out files, and cover sequential proposals and merge conflicts. Verification results are tied to the tree that was tested. Any change to the diff invalidates that result. [Git update-ref](https://git-scm.com/docs/git-update-ref)
+
+Verification profiles are stored per project. The background runner executes an ordered snapshot of the saved commands in the reviewed worktree. It archives the latest result for each check and revision and checks the tree before and after each command. A changed tree interrupts the remaining checks and keeps the original revision on the recorded results. The task archive also records revisions for which automatic verification has been scheduled, preventing duplicate runs after reopening or a crash.
+
+Execution profiles are stored per project in Trama's data directory. Each provider has primary and subagent model and reasoning settings. Codex also has overrides for the two reviewers of Review Go Changes. An optional `execution` object on the start-task or brainstorm request replaces the project defaults for that invocation. Task history records the resolved configuration for restarts and review rounds, including after daemon recovery. Codex receives inline configuration overrides and temporary TOML role files. Claude Code receives command-line model and effort settings and subagent environment variables. Activity records distinguish reported models from requested models when the CLI provides that information.
 
 ## Adapter behavior and future work
 

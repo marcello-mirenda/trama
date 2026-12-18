@@ -1,30 +1,13 @@
 # Prossimi task di Trama
 
-I commenti sul diff sono stati implementati. In **Diff** si possono annotare righe e blocchi. In **Comments** si gestiscono le bozze e si chiudono i commenti inviati. **Request changes** salva il feedback nella cronologia del task. Le bozze e lo stato di risoluzione durano per la sessione dell’app.
+## Completati
 
-Resta da verificare il flusso nell’app macOS con **Demo**. Aggiungere un commento su una riga e uno su un blocco, chiudere e riaprire la scheda del task, inviare le bozze, poi risolvere e riaprire un commento nella revisione successiva. Controllare che la cronologia riporti il percorso e il riferimento alla riga o al blocco. La build e i controlli automatici sono già passati.
+- Commenti sul diff. In **Diff** si possono annotare righe e blocchi. In **Comments** si gestiscono le bozze e lo stato di risoluzione. **Request changes** salva il feedback nella cronologia del task.
+- Task paralleli nello stesso repository (task 9). Ogni task ha il proprio worktree, commit di partenza e stato di review. **Tasks** permette di passare tra attività e review e segnala le sovrapposizioni di file.
+- Ripristino dei task (task 2). I worktree, il diff, le bozze, i commenti inviati, il loro stato e i risultati dei test vengono conservati alla chiusura. I task interrotti possono essere ripresi esplicitamente. Se il worktree è stato rimosso o modificato, Trama mostra lo stato recuperabile.
+- Profili di verifica per progetto (task 1). In **Overview** e **Tests** si configurano e riordinano i controlli, con i comandi rilevati come suggerimento iniziale. Si può eseguire il profilo completo o un singolo controllo e abilitare l'esecuzione automatica per le nuove revisioni. Gli esiti con durata e log restano associati al diff verificato.
 
-## Priorità alta
-
-### 1. Profili di verifica per progetto
-
-In **Tests**, permettere di salvare un profilo con i comandi di test, lint e build del progetto. Ogni controllo mostra stato, durata e log. Quando una nuova revisione entra in review, eseguire il profilo se l’utente ha attivato la verifica automatica. Riutilizzare l’associazione già presente tra esito e revisione.
-
-**Criteri di accettazione**
-
-- Il profilo resta disponibile dopo la riapertura del progetto. Si può eseguire tutto il profilo oppure un singolo controllo.
-- Ogni nuova revisione fa partire al massimo una verifica automatica. Riaprire la scheda della stessa revisione lascia disponibili gli esiti esistenti.
-- Se il diff cambia durante la verifica, gli esiti rimangono associati alla revisione che è stata testata. Un controllo fallito ha un log consultabile e può essere rieseguito.
-
-### 2. Ripristino dei task dopo una chiusura o un crash
-
-Salvare le informazioni necessarie per ritrovare il worktree e ricostruire la review. Conservare revisioni, diff, feedback e risultati dei controlli, incluse le bozze dei commenti e il loro stato di risoluzione. Se il processo dell’agente è stato interrotto, riaprire il task con le modifiche già disponibili e offrire una scelta esplicita per riprendere il lavoro.
-
-**Criteri di accettazione**
-
-- Chiudere e riaprire Trama con una proposta in review ripristina lo stesso task, il diff e le bozze. Gli esiti vengono mostrati come correnti solo quando corrispondono alla revisione ripristinata.
-- Dopo una chiusura imprevista, una seconda riapertura ritrova lo stesso task senza creare un altro worktree. Se il worktree è stato rimosso o modificato fuori da Trama, la schermata spiega cosa è recuperabile.
-- Scartare o accettare una proposta rimuove le risorse temporanee del task concluso. Il checkout principale resta utilizzabile durante il ripristino.
+Resta da verificare manualmente il flusso nell’interfaccia macOS con **Demo**. Configurare il profilo, attivare i controlli automatici per alcuni comandi, aprire due task, aggiungere commenti su riga e blocco, inviarne uno ed eseguire un controllo singolo. Chiudere e riaprire Trama e verificare che le review, le bozze, i commenti e gli esiti siano disponibili senza duplicare le verifiche automatiche. Accettare o scartare i task separatamente. I controlli automatici coprono questi flussi del backend.
 
 ## Miglioramenti alla review
 
@@ -88,17 +71,7 @@ Permettere di preparare task con obiettivo, agente, skill e criteri di accettazi
 
 - La coda sopravvive alla riapertura dell’app. L’avvio avviene solo per i task abilitati dall’utente e quando il repository soddisfa i requisiti del flusso corrente.
 - Dato un task B che dipende dal merge di A, B parte una sola volta e usa il commit di partenza che include A. Se A viene scartato, B resta in attesa con un motivo visibile.
-- Il primo rilascio gestisce i task in sequenza nello stesso repository. L’esecuzione contemporanea è il task successivo.
-
-### 9. Task paralleli nello stesso repository
-
-Consentire più task aperti con worktree e commit di partenza distinti. Adattare la schermata **Tasks** per passare tra attività e review senza perdere il contesto. Segnalare le proposte che modificano gli stessi file.
-
-**Criteri di accettazione**
-
-- Due task nello stesso repository possono raggiungere la review separatamente. Test, preview, feedback e comandi **Stop** e **Discard** agiscono sul task selezionato.
-- La vista segnala le sovrapposizioni di file. Se il primo task viene integrato, il secondo passa attraverso il controllo di merge sul nuovo branch di destinazione.
-- La pulizia di un worktree lascia disponibili il checkout principale e i worktree degli altri task. Implementare dopo il ripristino dei task.
+- I task con dipendenze vengono avviati nella sequenza configurata. I task indipendenti possono continuare a partire in parallelo.
 
 ### 10. Creazione di un task da una issue GitHub
 

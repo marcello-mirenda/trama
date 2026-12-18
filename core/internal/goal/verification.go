@@ -28,11 +28,17 @@ type Verification struct {
 	Output     string `json:"output,omitempty"`
 	Truncated  bool   `json:"truncated,omitempty"`
 	FinishedAt int64  `json:"finishedAt"`
+	StartedAt  int64  `json:"startedAt,omitempty"`
+	DurationMS int64  `json:"durationMs"`
+}
+
+func validCommand(command string) bool {
+	return command != "" && len(command) <= MaxPromptBytes && !strings.ContainsRune(command, 0)
 }
 
 func (s *Service) Verify(ctx context.Context, id, command string) (Info, error) {
 	command = strings.TrimSpace(command)
-	if command == "" || len(command) > MaxPromptBytes || strings.ContainsRune(command, 0) {
+	if !validCommand(command) {
 		return Info{}, ErrInvalidCommand
 	}
 	g, err := s.lookup(id)
@@ -44,6 +50,9 @@ func (s *Service) Verify(ctx context.Context, id, command string) (Info, error) 
 	if g.info.State != inReview {
 		return Info{}, ErrClosedGoal
 	}
+	if g.info.ChecksRunning() {
+		return Info{}, ErrChecksRunning
+	}
 	if g.reviewed == "" {
 		return Info{}, ErrReviewNeeded
 	}
@@ -54,7 +63,7 @@ func (s *Service) Verify(ctx context.Context, id, command string) (Info, error) 
 	if revision != g.reviewed {
 		return Info{}, repository.ErrProposalChanged
 	}
-	result := verify(ctx, g.worktree.Directory(), command, revision)
+	result := verify(context.WithValue(ctx, worktreeLeaseKey{}, g.worktree.Lease()), g.worktree.Directory(), command, revision)
 	g.info.Verification = &result
 	g.info.UpdatedAt = result.FinishedAt
 	s.record(&g.info)
@@ -62,6 +71,7 @@ func (s *Service) Verify(ctx context.Context, id, command string) (Info, error) 
 }
 
 func verify(ctx context.Context, directory, command, revision string) Verification {
+	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	cmd := localCommand(ctx, "/bin/sh", "-c", command)
@@ -69,7 +79,8 @@ func verify(ctx context.Context, directory, command, revision string) Verificati
 	output := &testOutput{}
 	cmd.Stdout, cmd.Stderr = output, output
 	err := cmd.Run()
-	result := Verification{Command: command, Revision: revision, Status: passed, FinishedAt: time.Now().UnixMilli()}
+	result := Verification{Command: command, Revision: revision, Status: passed, StartedAt: started.UnixMilli(),
+		FinishedAt: time.Now().UnixMilli(), DurationMS: time.Since(started).Milliseconds()}
 	if cmd.ProcessState != nil {
 		if code := cmd.ProcessState.ExitCode(); code >= 0 {
 			result.ExitCode = &code

@@ -19,8 +19,14 @@ type runnerFailure string
 
 func (failure runnerFailure) Error() string { return string(failure) }
 
+type worktreeLeaseKey struct{}
+
 func localCommand(ctx context.Context, executable string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, executable, args...)
+	if lease, ok := ctx.Value(worktreeLeaseKey{}).(*os.File); ok && lease != nil {
+		// If the daemon crashes, a surviving CLI keeps the worktree locked.
+		cmd.ExtraFiles = append(cmd.ExtraFiles, lease)
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)

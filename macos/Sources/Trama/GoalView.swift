@@ -14,6 +14,8 @@ struct GoalView: View {
     @State private var previewAddress = ""
     @State private var agentID = "codex"
     @State private var skillID: String?
+    @State private var modelOverrides: [String: ExecutionSettings] = [:]
+    @State private var showsModelSettings = false
     @State private var brainstorm = false
     @State private var preparingBrainstorm = false
     @State private var brainstormQuestions: [String]?
@@ -21,6 +23,7 @@ struct GoalView: View {
     @State private var brainstormError: String?
     @State private var tab: Tab = .summary
     @State private var showsLocalChanges = false
+    @State private var showsVerificationProfile = false
     @State private var editingComment: ReviewComment?
 
     private enum Tab: String, CaseIterable {
@@ -91,7 +94,10 @@ struct GoalView: View {
         .onChange(of: workspace.goal?.id, initial: true) {
             feedback = ""
             tab = .summary
-            if workspace.goal == nil { skillID = nil }
+            if workspace.goal == nil {
+                skillID = nil
+                modelOverrides = [:]
+            }
             lastSuggestedTest = workspace.goal?.localCommands?.testCommand ?? workspace.tasks.compactMap(\.verification).first?.command
             command = workspace.goal?.verification?.command ?? lastSuggestedTest ?? ""
             customPreview = false
@@ -108,6 +114,23 @@ struct GoalView: View {
             if previewAddress.isEmpty || previewAddress == previous?.runURL { previewAddress = current?.runURL ?? "" }
         }
         .sheet(isPresented: $showsLocalChanges) { LocalChangesView(workspace: workspace) }
+        .sheet(isPresented: $showsVerificationProfile) {
+            VerificationProfileEditor(profile: workspace.project?.verificationProfile,
+                                      suggestions: workspace.project?.suggestedChecks ?? [],
+                                      save: workspace.saveVerificationProfile)
+        }
+        .sheet(isPresented: $showsModelSettings) {
+            ExecutionSettingsEditor(agent: agentID, settings: execution ?? ExecutionSettings(),
+                                    showsReviewers: agentID == "codex" && selectedSkill?.id == "review-go-changes",
+                                    apply: { modelOverrides[agentID] = $0 },
+                                    save: { settings in
+                                        var defaults = settings
+                                        if agentID == "codex", selectedSkill?.id != "review-go-changes" {
+                                            defaults.reviewGo = workspace.project?.executionProfile?.codex.reviewGo ?? ReviewGoModels()
+                                        }
+                                        try await workspace.saveExecutionSettings(defaults, agent: agentID)
+                                    })
+        }
         .sheet(item: $editingComment) { draft in
             ReviewCommentEditor(draft: draft, save: workspace.saveReviewDraft)
         }
@@ -121,7 +144,7 @@ struct GoalView: View {
             Button("Cancel", role: .cancel) {}
             Button("Accept anyway") { workspace.acceptProposal(confirmFailedTests: true) }
         } message: {
-            Text("The last test run for this diff failed.")
+            Text("One or more checks for this diff failed or were interrupted.")
         }
     }
 
@@ -145,6 +168,24 @@ struct GoalView: View {
                     }
                 }
                 .disabled(workspace.busy)
+            }
+            if let execution {
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Model · \(execution.primary.summary(defaultModel: "Provider default"))")
+                        Text("Subagents · \(execution.subagents.summary(defaultModel: "Inherit"))")
+                            .foregroundStyle(TramaTheme.muted)
+                        if agentID == "codex", selectedSkill?.id == "review-go-changes",
+                           execution.reviewGo != ReviewGoModels() {
+                            Text("Custom reviewer models").foregroundStyle(TramaTheme.muted)
+                        }
+                    }
+                    .font(TramaTheme.font)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Models…") { showsModelSettings = true }
+                        .buttonStyle(TramaButtonStyle.secondary)
+                        .disabled(workspace.busy)
+                }
             }
             Text("Describe the objective")
                 .font(TramaTheme.emphasis)
@@ -196,9 +237,10 @@ struct GoalView: View {
                 Button(brainstorm ? "Generate questions" : "Start task") {
                     if brainstorm {
                         brainstormError = nil
+                        if let execution { modelOverrides[agentID] = execution }
                         preparingBrainstorm = true
                     } else {
-                        workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id)
+                        workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id, execution: execution)
                     }
                 }
                 .buttonStyle(TramaButtonStyle.primary)
@@ -258,7 +300,8 @@ struct GoalView: View {
                                   !answer.isEmpty else { return nil }
                             return Clarification(question: question, answer: answer)
                         }
-                        workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id, clarifications: context)
+                        workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id,
+                                            execution: execution, clarifications: context)
                     }
                     .buttonStyle(TramaButtonStyle.primary)
                     .disabled(!canStartGoal || brainstormAnswers.values.contains { $0.utf8.count > Clarification.maxAnswerBytes })
@@ -270,7 +313,7 @@ struct GoalView: View {
 
     private func loadBrainstormQuestions() async {
         do {
-            let questions = try await workspace.brainstorm(prompt: prompt, agent: agentID)
+            let questions = try await workspace.brainstorm(prompt: prompt, agent: agentID, execution: execution)
             guard !Task.isCancelled else { return }
             brainstormQuestions = questions
         } catch {
@@ -297,6 +340,10 @@ struct GoalView: View {
     private var selectedAgent: AgentOption? { workspace.agents.first { $0.id == agentID } }
     private var availableSkills: [SkillOption] { selectedAgent?.skills ?? [] }
     private var selectedSkill: SkillOption? { availableSkills.first { $0.id == skillID } }
+    private var execution: ExecutionSettings? {
+        guard agentID == "codex" || agentID == "claude" else { return nil }
+        return modelOverrides[agentID] ?? (workspace.project?.executionProfile ?? ExecutionProfile())[agentID]
+    }
 
     private var agentHelp: String {
         if let message = selectedAgent?.message { return message }
@@ -311,6 +358,11 @@ struct GoalView: View {
             HStack(spacing: 12) {
                 Label("\(goal.agentName) · \(goal.branch)", systemImage: "arrow.triangle.branch")
                 if let skill = goal.skillName { Label(skill, systemImage: "sparkles") }
+                if let model = goal.activity?.last(where: { $0.kind == "status" && $0.model != nil })?.model {
+                    Text(model)
+                } else if let model = goal.execution?.primary.model, !model.isEmpty {
+                    Text("\(model) (requested)")
+                }
             }
             .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
             if goal.agentId == "claude" { ClaudeActivityStatus(goal: goal) }
@@ -391,23 +443,22 @@ struct GoalView: View {
                 Button("Refresh diff", systemImage: "arrow.clockwise") { workspace.refreshProposal() }
                     .buttonStyle(TramaButtonStyle.secondary)
                     .disabled(workspace.busy)
-                Button("Restart", systemImage: "arrow.clockwise") { workspace.restartGoal(goal.id) }
+                Button(goal.outcome == "interrupted" ? "Resume" : "Restart", systemImage: "arrow.clockwise") { workspace.restartGoal(goal.id) }
                     .buttonStyle(TramaButtonStyle.secondary)
-                    .disabled(workspace.busy)
+                    .disabled(workspace.busy || goal.checksRunning)
                     .help("Continue the objective and feedback in this worktree")
                 Spacer()
                 Button("Discard proposal", role: .destructive) { confirmDiscard = true }
-                    .disabled(workspace.busy)
+                    .disabled(workspace.busy || goal.checksRunning)
                 Button("Accept to branch") {
-                    if let verification = goal.verification, verification.revision == workspace.proposal?.revision,
-                       verification.status != .passed {
+                    if goal.hasFailedChecks(revision: workspace.proposal?.revision) {
                         confirmFailedTests = true
                     } else {
                         workspace.acceptProposal()
                     }
                 }
                     .buttonStyle(TramaButtonStyle.primary)
-                    .disabled(workspace.busy || workspace.proposal?.files.isEmpty != false)
+                    .disabled(workspace.busy || goal.checksRunning || workspace.proposal?.files.isEmpty != false)
             }
         }
     }
@@ -433,7 +484,7 @@ struct GoalView: View {
                     .buttonStyle(.borderless)
                 }
                 Button("Request changes") { workspace.reviseProposal(feedback) }
-                    .disabled(workspace.busy || workspace.proposal == nil || outdated || exceedsLimit || message.isEmpty)
+                    .disabled(workspace.busy || workspace.goal?.checksRunning == true || workspace.proposal == nil || outdated || exceedsLimit || message.isEmpty)
             }
             if outdated {
                 Text("Remove drafts on the older diff before sending feedback.")
@@ -470,7 +521,7 @@ struct GoalView: View {
                             workspace.buildPreview()
                         }
                         .buttonStyle(TramaButtonStyle.secondary)
-                        .disabled(workspace.busy)
+                        .disabled(workspace.busy || goal.checksRunning)
                         DisclosureGroup("Custom server command", isExpanded: $customPreview) { customServerForm }
                     } else {
                         Text("Enter the command that starts this project's web server and its local HTTP address.")
@@ -478,7 +529,7 @@ struct GoalView: View {
                         customServerForm
                     }
                     if !workspace.buildingPreview, let build {
-                        Text(build.status == .passed ? "Preview ready" : build.status.label)
+                        Text(build.status == .passed ? (goal.previewURL == nil ? "Previous preview build passed" : "Preview ready") : build.status.label)
                             .foregroundStyle(build.status == .passed ? TramaTheme.success : TramaTheme.failure)
                         if build.status == .passed, let url = goal.previewURL {
                             if !url.isFileURL {
@@ -541,34 +592,42 @@ struct GoalView: View {
             .disabled(previewStart.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                       previewStart.utf8.count > 4096 || previewAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
-        .disabled(workspace.busy)
+        .disabled(workspace.busy || workspace.goal?.checksRunning == true)
     }
 
     private func tests(_ goal: GoalInfo) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Command to run in the temporary worktree").font(TramaTheme.emphasis)
-            if let detected = workspace.proposal?.localCommands?.testCommand {
-                HStack {
-                    Text("Detected test: \(detected)").foregroundStyle(TramaTheme.muted).textSelection(.enabled)
-                    if command != detected {
-                        Button("Use detected command") { command = detected }.disabled(workspace.busy)
+        let canRun = !workspace.busy && !goal.checksRunning && workspace.proposal != nil
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VerificationProfilePanel(profile: workspace.project?.verificationProfile, results: goal.checkResults ?? [],
+                                         revision: goal.revision, canRun: canRun, busy: workspace.busy,
+                                         edit: { showsVerificationProfile = true }, run: { workspace.runProfileChecks(checkID: $0) })
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Custom test command").font(TramaTheme.emphasis)
+                    if let detected = workspace.proposal?.localCommands?.testCommand {
+                        HStack {
+                            Text("Detected test: \(detected)").foregroundStyle(TramaTheme.muted).textSelection(.enabled)
+                            if command != detected {
+                                Button("Use detected command") { command = detected }.disabled(!canRun)
+                            }
+                        }
+                    }
+                    HStack {
+                        TextField("e.g. go test ./...", text: $command)
+                            .textFieldStyle(.roundedBorder)
+                            .font(TramaTheme.font)
+                            .disabled(!canRun)
+                            .accessibilityLabel("Test command")
+                        Button(workspace.verifying ? "Running tests…" : "Run") { workspace.verifyProposal(command: command) }
+                            .buttonStyle(TramaButtonStyle.secondary)
+                            .disabled(!canRun || command.utf8.count > 4096 ||
+                                      command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                    if goal.verification != nil {
+                        VerificationDetails(verification: goal.verification, revision: goal.revision)
                     }
                 }
-            }
-            HStack {
-                TextField("e.g. go test ./...", text: $command)
-                    .textFieldStyle(.roundedBorder)
-                    .font(TramaTheme.font)
-                    .disabled(workspace.busy)
-                    .accessibilityLabel("Test command")
-                Button(workspace.verifying ? "Running tests…" : "Run tests") { workspace.verifyProposal(command: command) }
-                    .buttonStyle(TramaButtonStyle.secondary)
-                    .disabled(workspace.busy || workspace.proposal == nil ||
-                              command.utf8.count > 4096 || command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            }
-            ScrollView {
-                VerificationDetails(verification: goal.verification, revision: workspace.proposal?.revision)
-                    .projectCard()
+                .projectCard()
             }
         }
     }

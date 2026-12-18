@@ -34,6 +34,8 @@ Codex is the coordinator for this task. It implements the change, then asks two 
 - **Correctness reviewer** traces affected callers and reports concrete regressions with file references.
 - **Test coverage reviewer** compares the changed behavior with existing tests and reports specific missing regression cases.
 
+With the root-level **Review Go Changes** skill selected in **Skills**, choose **Reviewer models…** to set the model and reasoning for each reviewer. You can override either reviewer for an individual task via **New task → Models…**. The project defaults apply to future tasks when this skill is selected. Leave either reviewer's settings empty to use the normal subagent defaults.
+
 The reviewers inspect the task's worktree and return findings. Their review-only role comes from the skill instructions. The task sandbox governs tool permissions. Codex checks their findings, addresses issues within the objective, runs the relevant Go tests, and notes any unfinished reviews in its summary. The whole task produces one proposal for you to review in **Diff**.
 
 **Activity** shows reviewer names and states as Codex reports them. A reviewer appears **In progress** after it starts. Its reported outcome then updates that row. **Result unavailable** means the run ended before Trama received a final status for that reviewer. Read **Summary** for the coordinator's findings and the checks it ran. Use **Tests** to run a verification command against the proposed diff. If you click **Stop**, Trama stops the task and keeps the changes made so far available for review.

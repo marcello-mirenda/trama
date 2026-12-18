@@ -10,11 +10,12 @@ import (
 
 func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		ProjectID      string               `json:"projectId"`
-		Prompt         string               `json:"prompt"`
-		AgentID        string               `json:"agentId"`
-		SkillID        string               `json:"skillId"`
-		Clarifications []goal.Clarification `json:"clarifications"`
+		ProjectID      string                  `json:"projectId"`
+		Prompt         string                  `json:"prompt"`
+		AgentID        string                  `json:"agentId"`
+		SkillID        string                  `json:"skillId"`
+		Clarifications []goal.Clarification    `json:"clarifications"`
+		Execution      *goal.ExecutionSettings `json:"execution"`
 	}
 	const maxRequestBytes = 192 * 1024
 	if !decode(w, r, maxRequestBytes, &request) {
@@ -25,7 +26,7 @@ func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	started, err := s.goals.Start(r.Context(), project, request.Prompt, request.AgentID, request.SkillID, request.Clarifications)
+	started, err := s.goals.Start(r.Context(), project, request.Prompt, request.AgentID, request.SkillID, request.Clarifications, request.Execution)
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -35,18 +36,44 @@ func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
 
 func (s server) brainstormGoal(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		Prompt  string `json:"prompt"`
-		AgentID string `json:"agentId"`
+		Prompt    string                  `json:"prompt"`
+		AgentID   string                  `json:"agentId"`
+		Execution *goal.ExecutionSettings `json:"execution"`
 	}
-	if !decode(w, r, 6*goal.MaxPromptBytes+1024, &request) {
+	if !decode(w, r, 6*goal.MaxPromptBytes+16*1024, &request) {
 		return
 	}
-	if _, err := s.repositories.Project(r.PathValue("id")); err != nil {
+	project, err := s.repositories.Project(r.PathValue("id"))
+	if err != nil {
 		respond(w, nil, err)
 		return
 	}
-	questions, err := goal.Brainstorm(r.Context(), request.Prompt, request.AgentID)
+	config, err := s.goals.TaskExecution(project.ID(), request.AgentID, "", request.Execution)
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	questions, err := goal.Brainstorm(r.Context(), request.Prompt, request.AgentID, config.Primary)
 	respond(w, questions, err)
+}
+
+func (s server) executionProfile(w http.ResponseWriter, r *http.Request) {
+	project, err := s.repositories.Project(r.PathValue("id"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	if r.Method == http.MethodGet {
+		profile, err := s.goals.ExecutionProfile(project.ID())
+		respond(w, profile, err)
+		return
+	}
+	var profile goal.ExecutionProfile
+	if !decode(w, r, 16*1024, &profile) {
+		return
+	}
+	saved, err := s.goals.SaveExecutionProfile(project.ID(), profile)
+	respond(w, saved, err)
 }
 
 func (s server) agents(w http.ResponseWriter, r *http.Request) {
@@ -158,6 +185,37 @@ func (s server) verifyGoal(w http.ResponseWriter, r *http.Request) {
 	respond(w, verified, err)
 }
 
+func (s server) verificationProfile(w http.ResponseWriter, r *http.Request) {
+	project, err := s.repositories.Project(r.PathValue("id"))
+	if err != nil {
+		respond(w, nil, err)
+		return
+	}
+	if r.Method == http.MethodGet {
+		profile, err := s.goals.Profile(project.ID())
+		respond(w, profile, err)
+		return
+	}
+	var profile goal.VerificationProfile
+	if !decode(w, r, 1<<20, &profile) {
+		return
+	}
+	saved, err := s.goals.SaveProfile(project.ID(), profile)
+	respond(w, saved, err)
+}
+
+func (s server) verifyProfile(w http.ResponseWriter, r *http.Request) {
+	var request struct {
+		Revision string `json:"revision"`
+		CheckID  string `json:"checkId"`
+	}
+	if !decode(w, r, 4096, &request) {
+		return
+	}
+	info, err := s.goals.RunChecks(r.Context(), r.PathValue("id"), request.Revision, request.CheckID)
+	respond(w, info, err)
+}
+
 func (s server) discardGoal(w http.ResponseWriter, r *http.Request) {
 	closed, err := s.goals.Discard(r.Context(), r.PathValue("id"))
 	respond(w, closed, err)
@@ -165,15 +223,35 @@ func (s server) discardGoal(w http.ResponseWriter, r *http.Request) {
 
 func (s server) reviseGoal(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Revision string `json:"revision"`
-		Feedback string `json:"feedback"`
+		Revision string   `json:"revision"`
+		Feedback string   `json:"feedback"`
+		DraftIDs []string `json:"draftIds"`
 	}
 	if !decode(w, r, 6*goal.MaxPromptBytes+1024, &req) {
 		return
 	}
-	info, err := s.goals.Revise(r.Context(), r.PathValue("id"), req.Revision, req.Feedback)
+	info, err := s.goals.Revise(r.Context(), r.PathValue("id"), req.Revision, req.Feedback, req.DraftIDs)
 	respond(w, info, err)
 }
+
+func (s server) saveComment(w http.ResponseWriter, r *http.Request) {
+	var comment goal.ReviewComment
+	if !decode(w, r, 64*1024, &comment) {
+		return
+	}
+	if comment.ID != r.PathValue("comment") {
+		respond(w, nil, goal.ErrInvalidComment)
+		return
+	}
+	info, err := s.goals.SaveComment(r.PathValue("id"), comment)
+	respond(w, info, err)
+}
+
+func (s server) removeComment(w http.ResponseWriter, r *http.Request) {
+	info, err := s.goals.RemoveComment(r.PathValue("id"), r.PathValue("comment"))
+	respond(w, info, err)
+}
+
 func (s server) previewGoal(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Revision string `json:"revision"`

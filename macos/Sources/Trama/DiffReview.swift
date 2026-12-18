@@ -1,16 +1,23 @@
 import Foundation
 
-struct ReviewComment: Identifiable {
-    enum Status {
+struct ReviewComment: Identifiable, Codable {
+    enum Status: String, Codable {
         case draft, sent, resolved
     }
 
-    let id = UUID()
+    let id: UUID
     let revision: String
     let path: String
     let location: DiffLocation
     var text = ""
     var status = Status.draft
+
+    init(revision: String, path: String, location: DiffLocation) {
+        id = UUID()
+        self.revision = revision
+        self.path = path
+        self.location = location
+    }
 
     var reference: String { "\(path) · \(location.label)" }
 
@@ -28,12 +35,12 @@ struct ReviewComment: Identifiable {
     }
 }
 
-enum DiffLocation: Hashable {
-    enum Side: String {
+enum DiffLocation: Hashable, Codable {
+    enum Side: String, Codable {
         case base, proposed
     }
 
-    struct Span: Hashable {
+    struct Span: Hashable, Codable {
         let start: Int
         let count: Int
 
@@ -63,7 +70,7 @@ enum DiffLocation: Hashable {
         }
     }
 
-    case line(Side, Int)
+    case line(side: Side, number: Int)
     case hunk(base: Span, proposed: Span)
 
     var label: String {
@@ -127,8 +134,8 @@ struct ReviewDiffLine: Identifiable {
                 base = nil
                 proposed = nil
             }
-            if let number = row.proposed { row.location = .line(.proposed, number) }
-            else if let number = row.base { row.location = .line(.base, number) }
+            if let number = row.proposed { row.location = .line(side: .proposed, number: number) }
+            else if let number = row.base { row.location = .line(side: .base, number: number) }
             return row
         }
     }

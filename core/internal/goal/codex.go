@@ -19,6 +19,7 @@ var ErrCodexUnavailable = errors.New("Codex CLI unavailable")
 type CodexRunner struct {
 	Executable      string
 	reviewGoChanges bool
+	execution       ExecutionSettings
 }
 
 func resolveCodex() (CodexRunner, error) {
@@ -54,13 +55,22 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		return "", err
 	}
 	defer os.RemoveAll(scratch)
-	cmd := localCommand(ctx, runner.Executable,
+	args := []string{
 		"--ask-for-approval", "never",
 		"-c", "sandbox_workspace_write.network_access=false",
 		"-c", "sandbox_workspace_write.exclude_slash_tmp=true",
 		"-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
-		"-c", "sandbox_workspace_write.writable_roots=["+strconv.Quote(scratch)+"]",
-		"exec", "--sandbox", "workspace-write", "--ignore-user-config", "--ephemeral", "--color", "never", "--json", "--cd", directory, "-")
+		"-c", "sandbox_workspace_write.writable_roots=[" + strconv.Quote(scratch) + "]",
+	}
+	args = append(args, codexModelOptions(runner.execution.Primary, "model", "model_reasoning_effort")...)
+	args = append(args, codexModelOptions(runner.execution.Subagents, "agents.default_subagent_model", "agents.default_subagent_reasoning_effort")...)
+	roleArgs, roleInstructions, err := runner.reviewRoles(scratch)
+	if err != nil {
+		return "", err
+	}
+	args = append(args, roleArgs...)
+	args = append(args, "exec", "--sandbox", "workspace-write", "--ignore-user-config", "--ephemeral", "--color", "never", "--json", "--cd", directory, "-")
+	cmd := localCommand(ctx, runner.Executable, args...)
 	cmd.Dir = directory
 	cmd.Env = append(cmd.Environ(), "TMPDIR="+scratch)
 	instructions := taskInstructions
@@ -70,6 +80,7 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 			return "", runnerFailure("The Review Go Changes skill is missing from this task's worktree.")
 		}
 		instructions += "\nUse [$" + reviewGoSkillID + "](" + skillPath + ") to complete the objective. Read " + reviewGoSkillPath + " in this worktree if needed."
+		instructions += roleInstructions
 	}
 	cmd.Stdin = strings.NewReader(instructions + "\n\nObjective:\n" + prompt)
 	message, err := runCodexCommand(ctx, cancel, cmd, emit, "Codex encountered an error. Review the diff for changes made so far.")
@@ -77,6 +88,54 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		message = "Codex finished. Review the diff and test results."
 	}
 	return message, err
+}
+
+func codexModelOptions(config ModelSettings, modelKey, effortKey string) []string {
+	var args []string
+	if config.Model != "" {
+		args = append(args, "-c", modelKey+"="+strconv.Quote(config.Model))
+	}
+	if config.Effort != "" {
+		args = append(args, "-c", effortKey+"="+strconv.Quote(config.Effort))
+	}
+	return args
+}
+
+func (runner CodexRunner) reviewRoles(scratch string) ([]string, string, error) {
+	if !runner.reviewGoChanges {
+		return nil, "", nil
+	}
+	roles := []struct {
+		name   string
+		label  string
+		config ModelSettings
+	}{
+		{"trama_correctness", "correctness reviewer", runner.execution.ReviewGo.Correctness},
+		{"trama_test_coverage", "test coverage reviewer", runner.execution.ReviewGo.TestCoverage},
+	}
+	var args []string
+	var instructions string
+	for _, role := range roles {
+		if role.config == (ModelSettings{}) {
+			continue
+		}
+		var config strings.Builder
+		if role.config.Model != "" {
+			fmt.Fprintf(&config, "model = %s\n", strconv.Quote(role.config.Model))
+		}
+		if role.config.Effort != "" {
+			fmt.Fprintf(&config, "model_reasoning_effort = %s\n", strconv.Quote(role.config.Effort))
+		}
+		path := filepath.Join(scratch, role.name+".toml")
+		if err := os.WriteFile(path, []byte(config.String()), 0600); err != nil {
+			return nil, "", err
+		}
+		args = append(args,
+			"-c", "agents."+role.name+".description="+strconv.Quote("Review Go Changes "+role.label),
+			"-c", "agents."+role.name+".config_file="+strconv.Quote(path))
+		instructions += "\nFor the " + role.label + " defined by that skill, spawn the custom agent `" + role.name + "`. Preserve the assignment and prompt prefix specified by the skill."
+	}
+	return args, instructions, nil
 }
 
 func runCodexCommand(ctx context.Context, cancel context.CancelFunc, cmd *exec.Cmd, emit func(ActivityUpdate), fallback runnerFailure) (string, error) {
@@ -127,11 +186,13 @@ type codexStream struct {
 	failed       bool
 	spawns       map[string]*ActivityUpdate
 	subagents    map[string]*ActivityUpdate
+	model        string
 }
 
 type codexEvent struct {
 	Type    string `json:"type"`
 	Message string `json:"message"`
+	Model   string `json:"model"`
 	Error   struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -170,8 +231,15 @@ func (stream *codexStream) consume(event codexEvent, roots []string, emit func(A
 		return
 	}
 	switch event.Type {
+	case "thread.started":
+		if modelID.MatchString(event.Model) {
+			stream.model = event.Model
+		}
 	case "turn.started":
-		emit(ActivityUpdate{Kind: "status", Message: "Codex started working."})
+		if modelID.MatchString(event.Model) {
+			stream.model = event.Model
+		}
+		emit(ActivityUpdate{Kind: "status", Message: "Codex started working.", Model: stream.model})
 	case "turn.completed":
 		stream.completed = true
 	case "turn.failed":

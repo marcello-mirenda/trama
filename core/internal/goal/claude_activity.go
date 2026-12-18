@@ -16,6 +16,7 @@ type claudeStream struct {
 	tasks        map[string]string
 	partialText  strings.Builder
 	lastPartial  time.Time
+	model        string
 }
 
 type claudeToolActivity struct {
@@ -32,6 +33,7 @@ type claudeEvent struct {
 	TaskID        string          `json:"task_id"`
 	TaskType      string          `json:"task_type"`
 	SubagentType  string          `json:"subagent_type"`
+	Model         string          `json:"model"`
 	Status        string          `json:"status"`
 	Result        string          `json:"result"`
 	IsError       bool            `json:"is_error"`
@@ -42,6 +44,7 @@ type claudeEvent struct {
 		Status string `json:"status"`
 	} `json:"patch"`
 	Message struct {
+		Model   string        `json:"model"`
 		Content []claudeBlock `json:"content"`
 	} `json:"message"`
 }
@@ -70,6 +73,7 @@ type claudeBlock struct {
 		FilePath     string `json:"file_path"`
 		Path         string `json:"path"`
 		AgentType    string `json:"subagent_type"`
+		Model        string `json:"model"`
 		InBackground bool   `json:"run_in_background"`
 	} `json:"input"`
 }
@@ -99,6 +103,15 @@ func (stream *claudeStream) consume(event claudeEvent, roots []string, emit func
 		if event.Error != "" {
 			stream.diagnostic = event.Error
 			return
+		}
+		if modelID.MatchString(event.Message.Model) {
+			if event.ParentTool != "" {
+				if item := stream.tools[event.ParentTool]; item != nil {
+					item.reportModel(event.Message.Model, emit)
+				}
+			} else if event.Message.Model != stream.model {
+				stream.reportPrimaryModel(event.Message.Model, emit)
+			}
 		}
 		for _, block := range event.Message.Content {
 			switch block.Type {
@@ -191,11 +204,14 @@ func claudeToolLabel(name string) (kind, message string) {
 }
 
 func (stream *claudeStream) toolStarted(block claudeBlock, parent string, roots []string, emit func(ActivityUpdate)) {
-	if block.ID == "" || stream.tools[block.ID] != nil {
+	if block.ID == "" {
 		return
 	}
 	if block.Name == "Agent" || block.Name == "Task" {
-		stream.startSubagent(block.ID, block.Input.AgentType, parent, block.Input.InBackground, emit)
+		stream.startSubagent(block.ID, block.Input.AgentType, parent, block.Input.Model, block.Input.InBackground, emit)
+		return
+	}
+	if stream.tools[block.ID] != nil {
 		return
 	}
 	if parent != "" {
@@ -218,13 +234,17 @@ func (stream *claudeStream) toolStarted(block claudeBlock, parent string, roots 
 	emit(update)
 }
 
-func (stream *claudeStream) startSubagent(id, agentType, parent string, background bool, emit func(ActivityUpdate)) {
+func (stream *claudeStream) startSubagent(id, agentType, parent, requestedModel string, background bool, emit func(ActivityUpdate)) {
 	if item := stream.tools[id]; item != nil {
 		item.background = item.background || background
+		if modelID.MatchString(requestedModel) && item.update.RequestedModel != requestedModel {
+			item.update.RequestedModel = requestedModel
+			emit(item.update)
+		}
 		return
 	}
 	message := "Subagent"
-	if claudeSkillName.MatchString(agentType) {
+	if claudeSkillName.MatchString(strings.ToLower(agentType)) {
 		message += " · " + agentType
 	}
 	delegator := "Claude Code"
@@ -232,14 +252,24 @@ func (stream *claudeStream) startSubagent(id, agentType, parent string, backgrou
 		delegator = item.update.Message
 	}
 	update := ActivityUpdate{Kind: "subagent", Message: message, Detail: "Delegated by " + delegator, State: running, itemID: "claude:" + id}
+	if modelID.MatchString(requestedModel) {
+		update.RequestedModel = requestedModel
+	}
 	stream.tools[id] = &claudeToolActivity{update: update, background: background}
 	emit(update)
+}
+
+func (stream *claudeStream) reportPrimaryModel(model string, emit func(ActivityUpdate)) {
+	if modelID.MatchString(model) {
+		stream.model = model
+	}
+	emit(ActivityUpdate{Kind: "status", Message: "Claude Code started working.", Model: stream.model, itemID: "claude:primary"})
 }
 
 func (stream *claudeStream) system(event claudeEvent, emit func(ActivityUpdate)) {
 	switch event.Subtype {
 	case "init":
-		emit(ActivityUpdate{Kind: "status", Message: "Claude Code started working."})
+		stream.reportPrimaryModel(event.Model, emit)
 	case "task_started":
 		if event.TaskID == "" || (event.TaskType != "local_agent" && event.SubagentType == "") {
 			return
@@ -249,7 +279,8 @@ func (stream *claudeStream) system(event claudeEvent, emit func(ActivityUpdate))
 			id = "task:" + event.TaskID
 		}
 		stream.tasks[event.TaskID] = id
-		stream.startSubagent(id, event.SubagentType, "", true, emit)
+		stream.startSubagent(id, event.SubagentType, "", "", true, emit)
+		stream.tools[id].reportModel(event.Model, emit)
 	case "task_updated", "task_notification":
 		id := stream.tasks[event.TaskID]
 		if id == "" {
@@ -285,14 +316,23 @@ func (stream *claudeStream) toolCompleted(block claudeBlock, raw json.RawMessage
 	}
 	if item.update.Kind == "subagent" {
 		var result struct {
-			Status string `json:"status"`
+			Status        string `json:"status"`
+			ResolvedModel string `json:"resolvedModel"`
 		}
 		_ = json.Unmarshal(raw, &result)
+		item.reportModel(result.ResolvedModel, emit)
 		if item.background || result.Status == "async_launched" {
 			return
 		}
 	}
 	item.finish("succeeded", emit)
+}
+
+func (item *claudeToolActivity) reportModel(model string, emit func(ActivityUpdate)) {
+	if item.update.Kind == "subagent" && modelID.MatchString(model) && item.update.Model != model {
+		item.update.Model = model
+		emit(item.update)
+	}
 }
 
 func (item *claudeToolActivity) finish(state string, emit func(ActivityUpdate)) {

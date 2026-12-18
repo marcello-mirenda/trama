@@ -63,7 +63,7 @@ func (s *Service) Preview(ctx context.Context, id, revision, command, address st
 	if err := g.clearPreview(); err != nil {
 		return Info{}, err
 	}
-	dir, err := os.MkdirTemp("", "trama-preview-")
+	dir, err := os.MkdirTemp(filepath.Dir(g.worktree.Directory()), "trama-preview-")
 	if err != nil {
 		return Info{}, err
 	}

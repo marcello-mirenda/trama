@@ -31,19 +31,15 @@ final class Workspace: ObservableObject {
     @Published var text = ""
     @Published var errorMessage: String?
     @Published var pendingAction: Action?
-    @Published private var reviewCommentsByGoal: [String: [ReviewComment]] = [:]
 
     private var daemon: Daemon?
     var repositoryClient: LocalClient? { daemon?.client }
     private var document: FileDocument?
     private var goalMonitors: [String: Task<Void, Never>] = [:]
-    private var openTasksByProject: [String: Set<String>] = [:]
-
-    var hasPendingProposal: Bool { openTasksByProject.values.contains { !$0.isEmpty } }
+    private var attemptedProjectRestore = false
 
     var reviewComments: [ReviewComment] {
-        guard let id = goal?.id else { return [] }
-        return reviewCommentsByGoal[id] ?? []
+        goal?.reviewComments ?? []
     }
 
     var reviewDrafts: [ReviewComment] { reviewComments.filter { $0.status == .draft } }
@@ -85,19 +81,7 @@ final class Workspace: ObservableObject {
                 picker.message = "Choose or create an empty folder for your new Git project."
             }
             guard picker.runModal() == .OK, let url = picker.url else { return }
-            run {
-                if self.daemon?.isRunning != true {
-                    self.daemon = try await Daemon.start()
-                    self.openTasksByProject.removeAll()
-                    self.stopMonitoringTasks()
-                    self.reviewCommentsByGoal.removeAll()
-                    self.setGoal(nil)
-                }
-                guard let client = self.daemon?.client else { throw LocalError.unavailable }
-                let project = try await creating ? client.createProject(at: url.path) : client.openProject(at: url.path)
-                self.updateProject(project)
-                self.setDocument(nil, path: nil)
-            }
+            loadProject(at: url.path, creating: creating)
         case let .createSkill(path):
             guard let project, let client = daemon?.client else { return }
             run {
@@ -114,6 +98,30 @@ final class Workspace: ObservableObject {
         }
     }
 
+    func restoreLastProject() {
+        guard !attemptedProjectRestore else { return }
+        attemptedProjectRestore = true
+        if let path = UserDefaults.standard.string(forKey: "lastProjectPath"), project == nil {
+            loadProject(at: path, creating: false)
+        }
+    }
+
+    private func loadProject(at path: String, creating: Bool) {
+        run {
+            if self.daemon?.isRunning != true {
+                self.daemon = try await Daemon.start()
+                self.stopMonitoringTasks()
+                self.setGoal(nil)
+                self.tasks = []
+            }
+            guard let client = self.daemon?.client else { throw LocalError.unavailable }
+            let project = try await creating ? client.createProject(at: path) : client.openProject(at: path)
+            self.updateProject(project)
+            UserDefaults.standard.set(project.root, forKey: "lastProjectPath")
+            self.setDocument(nil, path: nil)
+        }
+    }
+
     func deleteSkill(_ skill: SkillFile) {
         guard skill.path == openPath, let document, let project, let client = daemon?.client else { return }
         run {
@@ -124,7 +132,11 @@ final class Workspace: ObservableObject {
     }
 
     func refresh() {
-        guard let project, let client = daemon?.client else { return }
+        guard let project else { return }
+        guard daemon?.isRunning == true, let client = daemon?.client else {
+            if !hasChanges { loadProject(at: project.root, creating: false) }
+            return
+        }
         run { self.updateProject(try await client.project(id: project.id)) }
     }
 
@@ -208,17 +220,18 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func brainstorm(prompt: String, agent: String) async throws -> [String] {
+    func brainstorm(prompt: String, agent: String, execution: ExecutionSettings?) async throws -> [String] {
         guard let project, let client = daemon?.client else { throw LocalError.unavailable }
-        return try await client.brainstorm(project: project.id, prompt: prompt, agent: agent)
+        return try await client.brainstorm(project: project.id, prompt: prompt, agent: agent, execution: execution)
     }
 
-    func startGoal(prompt: String, agent: String, skill: String?, clarifications: [Clarification] = []) {
+    func startGoal(prompt: String, agent: String, skill: String?, execution: ExecutionSettings? = nil, clarifications: [Clarification] = []) {
         guard !hasChanges, let project, let client = daemon?.client else { return }
         runGoal {
             let started: GoalInfo
             do {
                 started = try await client.startGoal(project: project.id, prompt: prompt, agent: agent, skill: skill,
+                                                     execution: execution,
                                                      clarifications: clarifications)
             } catch {
                 if let latest = try? await client.project(id: project.id) { self.updateProject(latest) }
@@ -260,7 +273,7 @@ final class Workspace: ObservableObject {
     }
 
     func restartGoal(_ id: String) {
-        guard let task = tasks.first(where: { $0.id == id }), task.state == .review,
+        guard let task = tasks.first(where: { $0.id == id }), task.state == .review, !task.checksRunning,
               let client = daemon?.client else { return }
         runGoal(taskID: id) {
             let restarted = try await client.restart(goal: id)
@@ -281,10 +294,9 @@ final class Workspace: ObservableObject {
     }
 
     func acceptProposal(confirmFailedTests: Bool = false) {
-        guard let goal, let proposal, !proposal.files.isEmpty, let client = daemon?.client else { return }
+        guard let goal, !goal.checksRunning, let proposal, !proposal.files.isEmpty, let client = daemon?.client else { return }
         runGoal {
             let accepted = try await client.accept(goal: goal.id, revision: proposal.revision, confirmFailedTests: confirmFailedTests)
-            self.reviewCommentsByGoal.removeValue(forKey: goal.id)
             self.setGoal(accepted)
             do {
                 self.updateProject(try await client.project(id: accepted.projectId))
@@ -294,49 +306,47 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func saveReviewDraft(_ draft: ReviewComment) {
+    func saveReviewDraft(_ draft: ReviewComment) async throws {
         guard !busy, let goal, goal.state == .review, draft.status == .draft,
-              draft.revision == proposal?.revision else { return }
-        var comments = reviewComments
-        if let index = comments.firstIndex(where: { $0.id == draft.id && $0.status == .draft }) {
-            comments[index] = draft
-        } else {
-            comments.append(draft)
+              draft.revision == proposal?.revision, let client = daemon?.client else {
+            throw LocalError.requestFailed("Refresh the review before saving this comment.")
         }
-        reviewCommentsByGoal[goal.id] = comments
+        busy = true
+        defer { busy = false }
+        mergeGoal(try await client.saveComment(goal: goal.id, comment: draft))
     }
 
     func removeReviewDraft(_ draft: ReviewComment) {
-        guard !busy, let goal, goal.state == .review else { return }
-        reviewCommentsByGoal[goal.id]?.removeAll { $0.id == draft.id && $0.status == .draft }
+        guard !busy, let goal, goal.state == .review, let client = daemon?.client else { return }
+        runGoal {
+            self.mergeGoal(try await client.removeComment(goal: goal.id, id: draft.id))
+        }
     }
 
     func toggleReviewResolution(_ comment: ReviewComment) {
-        guard !busy, let goal, goal.state == .review,
-              let index = reviewComments.firstIndex(where: { $0.id == comment.id && $0.status != .draft }) else { return }
-        reviewCommentsByGoal[goal.id]?[index].status = comment.status == .resolved ? .sent : .resolved
+        guard !busy, let goal, goal.state == .review, let client = daemon?.client,
+              var updated = reviewComments.first(where: { $0.id == comment.id && $0.status != .draft }) else { return }
+        updated.status = updated.status == .resolved ? .sent : .resolved
+        runGoal {
+            self.mergeGoal(try await client.saveComment(goal: goal.id, comment: updated))
+        }
     }
 
     func reviseProposal(_ generalFeedback: String) {
-        guard let goal, let proposal, let client = daemon?.client else { return }
+        guard let goal, !goal.checksRunning, let proposal, let client = daemon?.client else { return }
         let drafts = reviewDrafts
         guard drafts.allSatisfy({ $0.revision == proposal.revision }) else { return }
         let feedback = ReviewComment.feedback(general: generalFeedback, drafts: drafts)
         guard !feedback.isEmpty, feedback.utf8.count <= ReviewComment.maxFeedbackBytes else { return }
         runGoal {
-            let revised = try await client.revise(goal: goal.id, revision: proposal.revision, feedback: feedback)
-            self.reviewCommentsByGoal[goal.id] = self.reviewComments.map { comment in
-                guard comment.status == .draft else { return comment }
-                var sent = comment
-                sent.status = .sent
-                return sent
-            }
+            let revised = try await client.revise(goal: goal.id, revision: proposal.revision, feedback: feedback,
+                                                  draftIDs: drafts.map(\.id))
             self.setGoal(revised)
         }
     }
 
     func buildPreview(command: String? = nil, address: String? = nil) {
-        guard !busy, let goal, let proposal, let client = daemon?.client,
+        guard !busy, let goal, !goal.checksRunning, let proposal, let client = daemon?.client,
               proposal.previewCommand != nil || command != nil else { return }
         buildingPreview = true
         runGoal {
@@ -364,16 +374,15 @@ final class Workspace: ObservableObject {
     }
 
     func discardProposal() {
-        guard let goal, let client = daemon?.client else { return }
+        guard let goal, !goal.checksRunning, let client = daemon?.client else { return }
         runGoal {
             let discarded = try await client.discard(goal: goal.id)
-            self.reviewCommentsByGoal.removeValue(forKey: goal.id)
             self.setGoal(discarded)
         }
     }
 
     func verifyProposal(command: String) {
-        guard !busy, let goal, let client = daemon?.client else { return }
+        guard !busy, let goal, !goal.checksRunning, let client = daemon?.client else { return }
         verifying = true
         runGoal {
             defer { self.verifying = false }
@@ -382,6 +391,32 @@ final class Workspace: ObservableObject {
             self.updateTask(verified)
             self.proposal = nil
             self.applyProposal(try await client.review(goal: goal.id))
+        }
+    }
+
+    func saveVerificationProfile(_ profile: VerificationProfile) async throws {
+        guard !busy, let project, let client = daemon?.client else { throw LocalError.unavailable }
+        busy = true
+        defer { busy = false }
+        let saved = try await client.saveVerificationProfile(project: project.id, profile: profile)
+        self.project?.verificationProfile = saved
+    }
+
+    func saveExecutionSettings(_ settings: ExecutionSettings, agent: String) async throws {
+        guard !busy, let project, let client = daemon?.client else { throw LocalError.unavailable }
+        busy = true
+        defer { busy = false }
+        var profile = project.executionProfile ?? ExecutionProfile()
+        profile[agent] = settings
+        let saved = try await client.saveExecutionProfile(project: project.id, profile: profile)
+        if self.project?.id == project.id { self.project?.executionProfile = saved }
+    }
+
+    func runProfileChecks(checkID: String? = nil) {
+        guard !busy, let goal, !goal.checksRunning, let proposal, let client = daemon?.client else { return }
+        runGoal {
+            let started = try await client.verifyProfile(goal: goal.id, revision: proposal.revision, checkID: checkID)
+            self.mergeGoal(started)
         }
     }
 
@@ -483,7 +518,6 @@ final class Workspace: ObservableObject {
             }
             return task
         }
-        openTasksByProject[snapshot.id] = Set(tasks.filter { $0.state.isOpen }.map(\.id))
         for task in tasks { monitorTask(task) }
         if let current = goal, let updated = tasks.first(where: { $0.id == current.id }),
            updated.updatedAt > current.updatedAt || updated.state != current.state {
@@ -504,7 +538,10 @@ final class Workspace: ObservableObject {
            current.updatedAt > latest.updatedAt || (current.state != .running && latest.state == .running) {
             return
         }
-        if goal?.id == latest.id { goal = latest }
+        if goal?.id == latest.id {
+            if proposal?.revision != latest.revision { proposal = nil }
+            goal = latest
+        }
         updateTask(latest)
     }
 
@@ -548,8 +585,15 @@ final class Workspace: ObservableObject {
     }
 
     private func applyProposal(_ proposal: Proposal) {
-        self.proposal = proposal
         guard var current = goal else { return }
+        if let updatedAt = proposal.updatedAt {
+            if updatedAt < current.updatedAt && current.revision != proposal.revision { return }
+            if updatedAt >= current.updatedAt {
+                current.updatedAt = updatedAt
+                current.checkResults = proposal.checkResults
+            }
+        }
+        self.proposal = proposal
         current.revision = proposal.revision
         current.files = proposal.files.map { TaskFile(path: $0.path, status: $0.status) }
         current.localCommands = proposal.localCommands
@@ -558,11 +602,6 @@ final class Workspace: ObservableObject {
     }
 
     private func updateTask(_ task: GoalInfo) {
-        if task.state.isOpen {
-            openTasksByProject[task.projectId, default: []].insert(task.id)
-        } else {
-            openTasksByProject[task.projectId]?.remove(task.id)
-        }
         guard project?.id == task.projectId else { return }
         if let index = tasks.firstIndex(where: { $0.id == task.id }) {
             tasks[index] = task

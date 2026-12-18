@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -38,6 +39,10 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("POST /v1/projects/create", s.openProject)
 	mux.HandleFunc("GET /v1/projects/{id}", s.project)
 	mux.HandleFunc("POST /v1/projects/{id}/analysis", s.project)
+	mux.HandleFunc("GET /v1/projects/{id}/verification-profile", s.verificationProfile)
+	mux.HandleFunc("PUT /v1/projects/{id}/verification-profile", s.verificationProfile)
+	mux.HandleFunc("GET /v1/projects/{id}/execution-profile", s.executionProfile)
+	mux.HandleFunc("PUT /v1/projects/{id}/execution-profile", s.executionProfile)
 	mux.HandleFunc("GET /v1/projects/{id}/changes", s.localChanges)
 	mux.HandleFunc("POST /v1/projects/{id}/changes", s.updateLocalChanges)
 	mux.HandleFunc("GET /v1/projects/{id}/changes/diff", s.localDiff)
@@ -61,9 +66,12 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("POST /v1/goals/{id}/accept", s.acceptGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/discard", s.discardGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/revise", s.reviseGoal)
+	mux.HandleFunc("PUT /v1/goals/{id}/comments/{comment}", s.saveComment)
+	mux.HandleFunc("DELETE /v1/goals/{id}/comments/{comment}", s.removeComment)
 	mux.HandleFunc("POST /v1/goals/{id}/preview", s.previewGoal)
 	mux.HandleFunc("DELETE /v1/goals/{id}/preview", s.stopPreview)
 	mux.HandleFunc("POST /v1/goals/{id}/verify", s.verifyGoal)
+	mux.HandleFunc("POST /v1/goals/{id}/verify-profile", s.verifyProfile)
 	authenticated := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+token)) != 1 {
@@ -98,6 +106,9 @@ func (s server) openProject(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
+	if err := s.goals.RestoreProject(context.WithoutCancel(r.Context()), opened); err != nil {
+		log.Printf("restore tasks: %v", err)
+	}
 	s.writeProject(w, opened, project, false)
 }
 
@@ -112,19 +123,39 @@ func (s server) project(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
+	if err := s.goals.RestoreProject(context.WithoutCancel(r.Context()), project); err != nil {
+		log.Printf("restore tasks: %v", err)
+	}
 	s.writeProject(w, project, snapshot, r.Method == http.MethodPost)
 }
 
 type projectResponse struct {
 	repository.Snapshot
-	Analysis      *analysis.Report       `json:"analysis,omitempty"`
-	LocalCommands analysis.LocalCommands `json:"localCommands"`
-	Tasks         []goal.Info            `json:"tasks"`
-	Warnings      []string               `json:"warnings,omitempty"`
+	Analysis            *analysis.Report          `json:"analysis,omitempty"`
+	LocalCommands       analysis.LocalCommands    `json:"localCommands"`
+	Tasks               []goal.Info               `json:"tasks"`
+	Warnings            []string                  `json:"warnings,omitempty"`
+	VerificationProfile *goal.VerificationProfile `json:"verificationProfile,omitempty"`
+	ExecutionProfile    *goal.ExecutionProfile    `json:"executionProfile,omitempty"`
+	SuggestedChecks     []goal.ProfileCheck       `json:"suggestedChecks"`
 }
 
 func (s server) writeProject(w http.ResponseWriter, project *repository.Project, snapshot repository.Snapshot, regenerate bool) {
 	response := projectResponse{Snapshot: snapshot, LocalCommands: analysis.ProjectCommands(project, snapshot)}
+	response.SuggestedChecks = goal.SuggestedChecks(response.LocalCommands)
+	var profileErr error
+	response.VerificationProfile, profileErr = s.goals.Profile(project.ID())
+	if profileErr != nil {
+		log.Printf("read verification profile: %v", profileErr)
+		response.Warnings = append(response.Warnings, "The verification profile could not be loaded.")
+	}
+	executionProfile, executionErr := s.goals.ExecutionProfile(project.ID())
+	if executionErr != nil {
+		log.Printf("read execution profile: %v", executionErr)
+		response.Warnings = append(response.Warnings, "The execution profile could not be loaded.")
+	} else {
+		response.ExecutionProfile = &executionProfile
+	}
 	if snapshot.Commits != nil && len(snapshot.Commits) == 0 {
 		response.Warnings = append(response.Warnings, "Create the first commit in Local Changes before starting a task.")
 	}
@@ -273,6 +304,16 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusGatewayTimeout, "The agent took too long to analyze the objective. Try again.")
 	case errors.Is(err, goal.ErrInvalidCommand):
 		problem(w, http.StatusBadRequest, "Enter a test command of up to 4,096 bytes.")
+	case errors.Is(err, goal.ErrInvalidProfile):
+		problem(w, http.StatusBadRequest, "Use up to 32 uniquely identified checks, each with a name and a command of up to 4,096 bytes.")
+	case errors.Is(err, goal.ErrInvalidExecution):
+		problem(w, http.StatusBadRequest, "Choose valid model identifiers and reasoning levels for the selected agent.")
+	case errors.Is(err, goal.ErrNoChecks):
+		problem(w, http.StatusConflict, "Configure the verification checks before running them.")
+	case errors.Is(err, goal.ErrChecksRunning):
+		problem(w, http.StatusConflict, "Wait for the verification checks to finish.")
+	case errors.Is(err, goal.ErrInvalidComment):
+		problem(w, http.StatusConflict, "The review comment is invalid or refers to an older revision.")
 	case errors.Is(err, goal.ErrPreviewUnavailable):
 		problem(w, http.StatusUnprocessableEntity, "Trama found no local preview recipe in this revision.")
 	case errors.Is(err, goal.ErrInvalidPreview):

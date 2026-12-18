@@ -10,6 +10,9 @@ struct ProjectView: View {
     @State private var selectedCommit: String?
     @State private var showsProjectFiles = false
     @State private var showsLocalChanges = false
+    @State private var showsVerificationProfile = false
+    @State private var showsExecutionProfile = false
+    @State private var executionAgent = "codex"
 
     private enum Page: String, CaseIterable, Identifiable {
         case overview, tasks, skills, repository
@@ -72,7 +75,8 @@ struct ProjectView: View {
                         project: project, tasks: workspace.tasks, busy: workspace.busy,
                         regeneratingAnalysis: workspace.regeneratingAnalysis,
                         openTask: showTask, goalAction: openGoal, regenerateAnalysis: workspace.regenerateAnalysis,
-                        openLocalChanges: { showsLocalChanges = true }
+                        openLocalChanges: { showsLocalChanges = true },
+                        configureVerification: { showsVerificationProfile = true }
                     )
                 case .tasks:
                     TaskHistoryView(workspace: workspace, selection: $selectedTask, newGoal: openGoal, openGoal: openExistingGoal)
@@ -114,6 +118,17 @@ struct ProjectView: View {
                 if workspace.busy { ProgressView().controlSize(.small) }
                 Button("Refresh project", systemImage: "arrow.clockwise") { workspace.refresh() }
                     .disabled(workspace.project == nil || workspace.busy)
+                Menu("Models", systemImage: "cpu") {
+                    Button("Codex…") {
+                        executionAgent = "codex"
+                        showsExecutionProfile = true
+                    }
+                    Button("Claude Code…") {
+                        executionAgent = "claude"
+                        showsExecutionProfile = true
+                    }
+                }
+                .disabled(workspace.project == nil || workspace.busy)
                 if (page == .repository && showsProjectFiles) || (page == .skills && openSkill != nil) {
                     Button("Save File", systemImage: "square.and.arrow.down") { workspace.save() }
                         .disabled(!workspace.hasChanges || workspace.busy)
@@ -130,6 +145,18 @@ struct ProjectView: View {
         }
         .sheet(isPresented: $showsGoal, onDismiss: selectLatestTask) { GoalView(workspace: workspace) }
         .sheet(isPresented: $showsLocalChanges) { LocalChangesView(workspace: workspace) }
+        .sheet(isPresented: $showsVerificationProfile) {
+            VerificationProfileEditor(profile: workspace.project?.verificationProfile,
+                                      suggestions: workspace.project?.suggestedChecks ?? [],
+                                      save: workspace.saveVerificationProfile)
+        }
+        .sheet(isPresented: $showsExecutionProfile) {
+            ExecutionSettingsEditor(agent: executionAgent,
+                                    settings: (workspace.project?.executionProfile ?? ExecutionProfile())[executionAgent],
+                                    showsReviewers: executionAgent == "codex" &&
+                                        workspace.skills.contains { $0.path == ".agents/skills/review-go-changes/SKILL.md" },
+                                    save: { try await workspace.saveExecutionSettings($0, agent: executionAgent) })
+        }
         .alert("Unsaved changes", isPresented: showDiscard, presenting: workspace.pendingAction) { action in
             Button("Discard changes", role: .destructive) { workspace.perform(action) }
             Button("Cancel", role: .cancel) { workspace.pendingAction = nil }

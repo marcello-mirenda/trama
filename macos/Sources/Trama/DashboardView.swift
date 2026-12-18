@@ -10,6 +10,7 @@ struct DashboardView: View {
     let goalAction: () -> Void
     let regenerateAnalysis: () -> Void
     let openLocalChanges: () -> Void
+    let configureVerification: () -> Void
 
     private var active: [GoalInfo] { tasks.filter { $0.state.isOpen } }
 
@@ -21,6 +22,22 @@ struct DashboardView: View {
                     LocalCommandDetails(commands: commands)
                         .projectCard()
                 }
+                HStack {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Verification profile").font(TramaTheme.emphasis)
+                        if let profile = project.verificationProfile {
+                            Text("\(profile.checks.count) checks · \(profile.automatic ? "Automatic verification on" : "Automatic verification off")")
+                                .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
+                        } else {
+                            Text("Configure test, lint and build commands.").foregroundStyle(TramaTheme.muted)
+                        }
+                    }
+                    Spacer()
+                    Button("Configure", systemImage: "slider.horizontal.3", action: configureVerification)
+                        .buttonStyle(TramaButtonStyle.secondary)
+                        .disabled(busy)
+                }
+                .projectCard()
                 ForEach(project.warnings ?? [], id: \.self) { warning in
                     Label(warning, systemImage: "exclamationmark.triangle")
                         .font(TramaTheme.font)

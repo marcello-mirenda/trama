@@ -155,7 +155,9 @@ struct ReviewCommentEditor: View {
     @Environment(\.dismiss) private var dismiss
     @FocusState private var focused: Bool
     @State var draft: ReviewComment
-    let save: (ReviewComment) -> Void
+    @State private var saving = false
+    @State private var error: String?
+    let save: (ReviewComment) async throws -> Void
 
     private var trimmed: String { draft.text.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var fits: Bool {
@@ -172,25 +174,41 @@ struct ReviewCommentEditor: View {
                 .lineLimit(3...8)
                 .focused($focused)
                 .accessibilityLabel("Review comment")
+                .disabled(saving)
             if !fits {
                 Text("Shorten the comment to fit the 4,096-byte feedback limit.")
                     .foregroundStyle(TramaTheme.warning)
+            }
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(TramaTheme.failure)
             }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Save draft") {
+                    .disabled(saving)
+                Button(saving ? "Saving…" : "Save draft") {
                     draft.text = trimmed
-                    save(draft)
-                    dismiss()
+                    saving = true
+                    error = nil
+                    Task {
+                        defer { saving = false }
+                        do {
+                            try await save(draft)
+                            dismiss()
+                        } catch {
+                            self.error = error.localizedDescription
+                        }
+                    }
                 }
-                .disabled(trimmed.isEmpty || !fits)
+                .disabled(saving || trimmed.isEmpty || !fits)
                 .keyboardShortcut(.defaultAction)
             }
         }
         .padding(20)
         .frame(width: 460)
+        .interactiveDismissDisabled(saving)
         .onAppear { focused = true }
     }
 }

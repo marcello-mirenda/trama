@@ -21,6 +21,7 @@ type claudeRunner struct {
 	executable   string
 	gitDirectory string
 	skillPath    string
+	execution    ExecutionSettings
 }
 
 func resolveClaude() (claudeRunner, error) {
@@ -63,10 +64,25 @@ func claudeSkills(files []string) []Skill {
 }
 
 func (runner claudeRunner) command(ctx context.Context, directory string, args ...string) (*exec.Cmd, bool) {
+	if runner.execution.Primary.Model != "" {
+		args = append(args, "--model", runner.execution.Primary.Model)
+	}
+	if runner.execution.Primary.Effort != "" {
+		args = append(args, "--effort", runner.execution.Primary.Effort)
+	}
 	cmd := localCommand(ctx, runner.executable, args...)
 	cmd.Dir = directory
 	env, bedrock := claudeBedrockEnvironment(cmd.Environ())
 	cmd.Env = append(env, "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1")
+	if runner.execution.Subagents.Model != "" {
+		// Make the selected default apply to built-in Explore and Plan as well.
+		cmd.Env = append(cmd.Env,
+			"CLAUDE_CODE_SUBAGENT_MODEL="+runner.execution.Subagents.Model,
+			"CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1")
+	}
+	if runner.execution.Subagents.Effort != "" {
+		cmd.Env = append(cmd.Env, "CLAUDE_CODE_SUBAGENT_EFFORT="+runner.execution.Subagents.Effort)
+	}
 	return cmd, bedrock
 }
 

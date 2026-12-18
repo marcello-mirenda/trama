@@ -163,10 +163,10 @@ func TestDemoGoalDiscardRemovesOnlyItsWorktree(t *testing.T) {
 	}
 	goalRequest(t, api, "GET", path+"/diff", http.StatusConflict, nil)
 	assertOriginal(t, root, base)
-	goalRequest(t, api, "POST", "/v1/goals", http.StatusCreated, start)
+	pending := responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", http.StatusCreated, start))
 	api.Close()
-	if fixtureGit(t, root, "worktree", "list", "--porcelain") != before {
-		t.Fatal("close did not remove the open goal's worktree")
+	if _, err := os.Stat(pending.WorktreePath); err != nil {
+		t.Fatalf("close did not preserve the open goal's worktree: %v", err)
 	}
 	assertOriginal(t, root, base)
 	assertOriginal(t, linked, base)

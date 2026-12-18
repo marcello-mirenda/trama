@@ -41,7 +41,9 @@ For an expired AWS SSO session, run `aws sso login --profile bedrock` with your 
 
 ## Local data
 
-Trama stores project analysis and task history outside the repository at `~/Library/Application Support/Trama/Projects/<project-id>/`. Saved tasks include the objective, summary, affected files, commit when available, and the latest test result and log. Set `TRAMA_DATA_DIR` to use a different data directory during development.
+Trama stores project analysis and task history outside the repository at `~/Library/Application Support/Trama/Projects/<project-id>/`. Saved tasks include the objective, summary, affected files, review feedback, commit when available, and the latest test result and log. Open tasks also retain the latest reviewed diff and comment drafts. The project's `Worktrees/` folder holds open task checkouts until they are accepted or discarded. Set `TRAMA_DATA_DIR` to use a different data directory during development.
+
+Each project's `Verification.json` stores its ordered verification commands and automatic settings. Task archives hold the latest result and bounded log for each check and reviewed revision.
 
 ## Run the Go tests
 

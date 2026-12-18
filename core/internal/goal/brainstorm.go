@@ -34,7 +34,7 @@ const brainstormInstructions = `Analyze the task objective below and ask the use
 
 const brainstormSchema = `{"type":"object","properties":{"questions":{"type":"array","items":{"type":"string"}}},"required":["questions"],"additionalProperties":false}`
 
-func Brainstorm(ctx context.Context, prompt, agentID string) ([]string, error) {
+func Brainstorm(ctx context.Context, prompt, agentID string, model ModelSettings) ([]string, error) {
 	prompt, err := validatePrompt(prompt)
 	if err != nil {
 		return nil, err
@@ -54,9 +54,9 @@ func Brainstorm(ctx context.Context, prompt, agentID string) ([]string, error) {
 	var output string
 	switch agentID {
 	case "codex":
-		output, err = brainstormCodex(ctx, cancel, directory, input)
+		output, err = brainstormCodex(ctx, cancel, directory, input, model)
 	case "claude":
-		output, err = brainstormClaude(ctx, directory, input)
+		output, err = brainstormClaude(ctx, directory, input, model)
 	default:
 		return nil, ErrUnknownAgent
 	}
@@ -73,7 +73,7 @@ func Brainstorm(ctx context.Context, prompt, agentID string) ([]string, error) {
 	return parseBrainstormQuestions(output)
 }
 
-func brainstormCodex(ctx context.Context, cancel context.CancelFunc, directory, input string) (string, error) {
+func brainstormCodex(ctx context.Context, cancel context.CancelFunc, directory, input string, model ModelSettings) (string, error) {
 	runner, err := resolveCodex()
 	if err != nil {
 		return "", err
@@ -82,21 +82,25 @@ func brainstormCodex(ctx context.Context, cancel context.CancelFunc, directory, 
 	if err := os.WriteFile(schema, []byte(brainstormSchema), 0600); err != nil {
 		return "", err
 	}
-	cmd := localCommand(ctx, runner.Executable,
+	args := []string{
 		"--ask-for-approval", "never", "--disable", "shell_tool", "--disable", "hooks", "--disable", "plugins", "--disable", "multi_agent",
-		"-c", `web_search="disabled"`,
+		"-c", `web_search="disabled"`}
+	args = append(args, codexModelOptions(model, "model", "model_reasoning_effort")...)
+	args = append(args,
 		"exec", "--sandbox", "read-only", "--ignore-user-config", "--ephemeral", "--skip-git-repo-check",
 		"--color", "never", "--json", "--output-schema", schema, "--cd", directory, "-")
+	cmd := localCommand(ctx, runner.Executable, args...)
 	cmd.Dir = directory
 	cmd.Stdin = strings.NewReader(input)
 	return runCodexCommand(ctx, cancel, cmd, func(ActivityUpdate) {}, "Codex could not analyze the objective.")
 }
 
-func brainstormClaude(ctx context.Context, directory, input string) (string, error) {
+func brainstormClaude(ctx context.Context, directory, input string, model ModelSettings) (string, error) {
 	runner, err := resolveClaude()
 	if err != nil {
 		return "", err
 	}
+	runner.execution.Primary = model
 	cmd, bedrock := runner.command(ctx, directory,
 		"-p", "--output-format", "json", "--json-schema", brainstormSchema, "--no-session-persistence",
 		"--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,

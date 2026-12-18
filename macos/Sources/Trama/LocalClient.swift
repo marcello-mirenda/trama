@@ -20,6 +20,9 @@ struct ProjectSnapshot: Decodable {
     let localCommands: LocalCommands?
     let tasks: [GoalInfo]
     let warnings: [String]?
+    var verificationProfile: VerificationProfile?
+    var executionProfile: ExecutionProfile?
+    let suggestedChecks: [ProfileCheck]?
 }
 
 struct LocalCommands: Decodable, Equatable {
@@ -223,13 +226,14 @@ struct LocalClient {
         try await request("GET", "/v1/agents", queryItems: [URLQueryItem(name: "projectId", value: project)])
     }
 
-    func brainstorm(project: String, prompt: String, agent: String) async throws -> [String] {
-        let body = try JSONEncoder().encode(["prompt": prompt, "agentId": agent])
+    func brainstorm(project: String, prompt: String, agent: String, execution: ExecutionSettings?) async throws -> [String] {
+        let body = try JSONEncoder().encode(BrainstormRequest(prompt: prompt, agentId: agent, execution: execution))
         return try await request("POST", "/v1/projects/\(project)/brainstorm", body: body, timeout: 100)
     }
 
-    func startGoal(project: String, prompt: String, agent: String, skill: String?, clarifications: [Clarification]) async throws -> GoalInfo {
+    func startGoal(project: String, prompt: String, agent: String, skill: String?, execution: ExecutionSettings?, clarifications: [Clarification]) async throws -> GoalInfo {
         let parameters = StartGoalRequest(projectId: project, prompt: prompt, agentId: agent, skillId: skill,
+                                          execution: execution,
                                           clarifications: clarifications.isEmpty ? nil : clarifications)
         let body = try JSONEncoder().encode(parameters)
         return try await request("POST", "/v1/goals", body: body)
@@ -252,9 +256,22 @@ struct LocalClient {
         return try await request("POST", "/v1/goals/\(goal)/accept", body: body)
     }
 
-    func revise(goal: String, revision: String, feedback: String) async throws -> GoalInfo {
-        let body = try JSONEncoder().encode(["revision": revision, "feedback": feedback])
+    func revise(goal: String, revision: String, feedback: String, draftIDs: [UUID]) async throws -> GoalInfo {
+        struct RevisionRequest: Encodable {
+            let revision: String
+            let feedback: String
+            let draftIds: [UUID]
+        }
+        let body = try JSONEncoder().encode(RevisionRequest(revision: revision, feedback: feedback, draftIds: draftIDs))
         return try await request("POST", "/v1/goals/\(goal)/revise", body: body)
+    }
+
+    func saveComment(goal: String, comment: ReviewComment) async throws -> GoalInfo {
+        try await request("PUT", "/v1/goals/\(goal)/comments/\(comment.id.uuidString)", body: JSONEncoder().encode(comment))
+    }
+
+    func removeComment(goal: String, id: UUID) async throws -> GoalInfo {
+        try await request("DELETE", "/v1/goals/\(goal)/comments/\(id.uuidString)")
     }
 
     func preview(goal: String, revision: String, command: String? = nil, address: String? = nil) async throws -> GoalInfo {
@@ -276,6 +293,20 @@ struct LocalClient {
     func verify(goal: String, command: String) async throws -> GoalInfo {
         let body = try JSONEncoder().encode(["command": command])
         return try await request("POST", "/v1/goals/\(goal)/verify", body: body, timeout: 115)
+    }
+
+    func saveVerificationProfile(project: String, profile: VerificationProfile) async throws -> VerificationProfile {
+        try await request("PUT", "/v1/projects/\(project)/verification-profile", body: JSONEncoder().encode(profile))
+    }
+
+    func saveExecutionProfile(project: String, profile: ExecutionProfile) async throws -> ExecutionProfile {
+        try await request("PUT", "/v1/projects/\(project)/execution-profile", body: JSONEncoder().encode(profile))
+    }
+
+    func verifyProfile(goal: String, revision: String, checkID: String?) async throws -> GoalInfo {
+        var parameters = ["revision": revision]
+        parameters["checkId"] = checkID
+        return try await request("POST", "/v1/goals/\(goal)/verify-profile", body: JSONEncoder().encode(parameters))
     }
 
     func task(project: String, id: String) async throws -> GoalInfo {
@@ -316,7 +347,14 @@ struct LocalClient {
         let prompt: String
         let agentId: String
         let skillId: String?
+        let execution: ExecutionSettings?
         let clarifications: [Clarification]?
+    }
+
+    private struct BrainstormRequest: Encodable {
+        let prompt: String
+        let agentId: String
+        let execution: ExecutionSettings?
     }
 
     private struct AcceptRequest: Encodable {

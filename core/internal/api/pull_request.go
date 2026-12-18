@@ -77,8 +77,17 @@ func pullRequestDescription(task goal.Info) string {
 	if len(files) > 0 {
 		sections = append(sections, "## Changed files", strings.Join(files, "\n"))
 	}
+	var checks []string
 	if v := task.Verification; v != nil && v.Revision == task.Revision {
-		sections = append(sections, "## Verification", v.Status+" — `"+v.Command+"`")
+		checks = append(checks, v.Status+" — `"+v.Command+"`")
+	}
+	for _, check := range task.CheckResults {
+		if check.Result.Revision == task.Revision {
+			checks = append(checks, check.Name+" — "+check.Result.Status+" — `"+check.Result.Command+"`")
+		}
+	}
+	if len(checks) > 0 {
+		sections = append(sections, "## Verification", strings.Join(checks, "\n\n"))
 	}
 	return strings.Join(sections, "\n\n")
 }

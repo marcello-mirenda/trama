@@ -20,7 +20,10 @@ struct TramaApp: App {
                 .foregroundStyle(TramaTheme.text)
                 .tint(TramaTheme.accent)
                 .frame(minWidth: 740, minHeight: 470)
-                .onAppear { delegate.workspace = workspace }
+                .onAppear {
+                    delegate.workspace = workspace
+                    workspace.restoreLastProject()
+                }
         }
         .defaultSize(width: 1120, height: 720)
         .commands {
@@ -54,14 +57,10 @@ final class TramaAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let unsaved = workspace?.hasChanges == true
-        let pending = workspace?.hasPendingProposal == true
-        guard unsaved || pending else { return .terminateNow }
+        guard unsaved else { return .terminateNow }
         let alert = NSAlert()
-        alert.messageText = pending ? "Open proposals" : "Unsaved changes"
-        var consequences: [String] = []
-        if unsaved { consequences.append("Your unsaved file edits will be lost.") }
-        if pending { consequences.append("Proposals still under review will be discarded.") }
-        alert.informativeText = consequences.joined(separator: " ")
+        alert.messageText = "Unsaved changes"
+        alert.informativeText = "Your unsaved file edits will be lost."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Quit anyway")
         return alert.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel

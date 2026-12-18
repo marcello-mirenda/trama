@@ -14,7 +14,7 @@ To start a project from scratch, choose **New Project** (⌘N) and select or cre
 
 1. Check out a branch with at least one commit and a clean working tree. Open **New task**, choose **Codex** or **Claude Code**, enter the change you want, and click **Start task**. Choose **Demo** to try the review workflow with a local demo task. [Codex setup](development.md#codex-setup) · [Claude Code setup](development.md#claude-code-setup)
 2. Follow messages, file changes, checks, and errors in **Activity**. Expand a command group to inspect the individual entries. Use **Stop** to interrupt the task and review the changes made so far. Use **Restart** to continue the objective in the same worktree, including the previous review feedback.
-3. Inspect **Diff** and use **Tests** to run a command in the temporary checkout. Trama suggests the test command from the reviewed files, including new test scripts introduced by the task. You can edit the command. Trama saves the result and its log for the version of the diff you tested.
+3. Inspect **Diff** and use **Tests** to run the project's verification profile or an individual check in the task checkout. You can also run a custom command. Results include status, duration and logs, and remain tied to the revision tested.
 4. In **Diff**, use the comment button next to a line or block to save a draft. In **Comments**, review, edit, or remove your drafts. Choose **Request changes** to send them with any general feedback and continue with the same agent in the same checkout. In the next review, mark each addressed comment as resolved. Review history keeps the feedback you sent. Run tests again after each revision.
 5. In **Preview**, choose **Prepare preview**, then **Launch app** or **Open in browser**. Trama detects the recipe from the reviewed revision and prepares it in a fresh copy of those files. For other web servers, enter a **Custom server command** and its local HTTP URL. Use **Stop preview** to shut down a running web preview. Only run trusted projects because the displayed command can execute project code.
 6. Choose **Accept to branch** to commit the reviewed changes onto a local `trama/<id>` branch using your Git name and email. Choose **Discard proposal** to remove the temporary checkout and its changes. Both actions delete the preview, as do rebuilding, requesting changes and quitting Trama.
@@ -25,7 +25,25 @@ For Claude Code tasks, **Activity** shows replies as they arrive, along with fil
 
 Trama recognizes static HTML sites, Node.js build scripts (npm, pnpm, Yarn and Bun), Vite, Next.js and Nuxt development servers, Go HTTP servers with a known local address, Django projects, and `scripts/build-app.sh` for macOS apps. When supported by the server, Trama selects a separate loopback port for each task. For example, a Go webapp exposing `-addr` is started with `go run . -addr 127.0.0.1:$TRAMA_PORT` and tested with `go test ./...`. The preview server stays running while you try the feature and stops when the preview is stopped, replaced, or the task leaves review. App previews launch in a separate instance. Quit a launched app before replacing its build.
 
-You can close the activity window while an agent works and choose **New task** to start another agent in a separate worktree of the same project. The **Tasks** page updates all running tasks. Select one to stop, restart, or open its review. Each task displays its worktree path and base commit. Trama highlights files shared by proposals in review or awaiting merge. Open worktrees are available for the current app session.
+You can close the activity window while an agent works and choose **New task** to start another agent in a separate worktree of the same project. The **Tasks** page updates all running tasks. Select one to stop, restart, or open its review. Each task displays its worktree path and base commit. Trama highlights files shared by proposals in review or awaiting merge.
+
+When you quit Trama, open worktrees, review comments and test results are saved. The last project opens automatically the next time you launch the app. Choose **Open review** to return to a proposal, or **Resume** to continue an interrupted agent run. Tests for a changed diff are marked as previous results. If a worktree is missing, the task history includes the last saved diff when available.
+
+## Choose agent models
+
+Open **Models** in the project toolbar to set separate execution defaults for Codex and Claude Code. In **New task**, choose **Models…** to change the primary model, subagent model, and reasoning levels. **Apply to task** uses the choices for that task. **Save as project default** remembers the choices for future tasks in the project.
+
+Enter a supported model name or select a suggested model from the menu. Claude Code also accepts provider-specific model IDs for services such as Amazon Bedrock. Leave the model and reasoning fields at their default values to use the CLI's settings. Codex can override the subagent default for individual roles. Claude Code applies a selected subagent model to delegated agents including Explore and Plan, while forks inherit their parent model. Subagent reasoning is a default for both providers. Supported reasoning levels depend on the chosen model.
+
+Brainstorm uses the selected primary model and reasoning. Trama records the task's execution settings in **Summary** and reuses them after **Restart**, **Resume**, or **Request changes**. **Activity** displays the model reported by the CLI when available and identifies requested models separately.
+
+## Configure verification
+
+Open **Verification profile** from **Overview** or **Tests**. Trama suggests the detected test and supported build commands when setting up a profile. Add, edit, remove or move checks to set their execution order.
+
+**Run all** executes every saved check. Use **Run** or **Run again** on an individual check to execute it separately. Failed checks leave their logs available, and subsequent checks continue in order unless the worktree changes. A check runs for up to 90 seconds.
+
+Enable **Automatically verify new revisions** and select **Auto** on the checks you want to run whenever an agent prepares a new review. Automatic verification runs in the background once per revision. Reopening a review keeps its recorded results, including results for earlier revisions. A verification interrupted by quitting or by a worktree change can be rerun explicitly.
 
 The **Tasks** page keeps a history of each objective, its summary, affected files, activity, and the latest test result when available. Choose **Review Go Changes** with **Codex** to add two review passes to a Go task, or select a committed project skill with **Claude Code**. [Skills and subagents](skills.md)
 

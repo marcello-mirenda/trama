@@ -38,6 +38,7 @@ struct GoalInfo: Decodable, Identifiable {
     let projectId: String
     let agentId: String?
     let skillId: String?
+    let execution: ExecutionSettings?
     let prompt: String
     let clarifications: [Clarification]?
     let branch: String
@@ -51,7 +52,7 @@ struct GoalInfo: Decodable, Identifiable {
     let mergeCommit: String?
     let warning: String?
     let createdAt: Int64
-    let updatedAt: Int64
+    var updatedAt: Int64
     var revision: String?
     var files: [TaskFile]?
     var localCommands: LocalCommands?
@@ -62,17 +63,29 @@ struct GoalInfo: Decodable, Identifiable {
     let activity: [GoalActivity]?
     let liveActivity: String?
     let stopRequested: Bool?
+    let reviewComments: [ReviewComment]?
+    let savedDiff: Proposal?
+    var checkResults: [CheckResult]?
 
-    var needsMonitoring: Bool { state == .running || (state == .review && previewURL?.isFileURL == false) }
+    var checksRunning: Bool { checkResults?.contains { $0.result.status.isInProgress } == true }
+    var needsMonitoring: Bool { state == .running || (state == .review && (checksRunning || previewURL?.isFileURL == false)) }
+
+    func hasFailedChecks(revision: String?) -> Bool {
+        guard let revision else { return false }
+        return (verification?.revision == revision && verification?.status != .passed) ||
+            checkResults?.contains { $0.result.revision == revision && $0.result.status != .passed } == true
+    }
 
     var statusLabel: String {
         if state == .running && stopRequested == true { return "Stopping" }
+        if state == .review && checksRunning { return "Verifying" }
         if state == .review && outcome == "interrupted" { return "Stopped" }
         if state == .review && outcome == "failed" { return "Failed" }
         return state.label
     }
 
     var statusIcon: String {
+        if state == .review && checksRunning { return "hourglass" }
         if state == .review && outcome == "interrupted" { return "pause.circle" }
         if state == .review && outcome == "failed" { return "exclamationmark.circle" }
         return state.icon
@@ -130,6 +143,8 @@ struct GoalActivity: Decodable, Identifiable, Equatable {
     let kind: String
     let message: String
     let detail: String?
+    let model: String?
+    let requestedModel: String?
     let state: State?
     let exitCode: Int?
     let finishedAt: Int64?
@@ -163,10 +178,14 @@ struct GoalActivity: Decodable, Identifiable, Equatable {
 
 struct Verification: Decodable {
     enum Status: String, Decodable {
-        case passed, failed, timedOut, interrupted
+        case queued, running, passed, failed, timedOut, interrupted
+
+        var isInProgress: Bool { self == .queued || self == .running }
 
         var label: String {
             switch self {
+            case .queued: "Queued"
+            case .running: "Running"
             case .passed: "Passed"
             case .failed: "Failed"
             case .timedOut: "Timed out"
@@ -182,8 +201,41 @@ struct Verification: Decodable {
     let output: String?
     let truncated: Bool?
     let finishedAt: Int64
+    let startedAt: Int64?
+    let durationMs: Int64?
 
     var date: Date { Date(timeIntervalSince1970: Double(finishedAt) / 1000) }
+    var durationLabel: String? {
+        guard !status.isInProgress, let durationMs, startedAt != nil else { return nil }
+        return durationMs < 1000 ? "\(durationMs) ms" : String(format: "%.1f s", Double(durationMs) / 1000)
+    }
+}
+
+struct VerificationProfile: Codable {
+    var automatic = false
+    var checks: [ProfileCheck] = []
+}
+
+struct ProfileCheck: Identifiable, Codable {
+    let id: String
+    var name: String
+    var command: String
+    var automatic: Bool
+
+    init(id: String = UUID().uuidString, name: String = "", command: String = "", automatic: Bool = true) {
+        self.id = id
+        self.name = name
+        self.command = command
+        self.automatic = automatic
+    }
+}
+
+struct CheckResult: Decodable, Identifiable {
+    let checkId: String
+    let name: String
+    let result: Verification
+    let note: String?
+    var id: String { "\(checkId):\(result.revision)" }
 }
 
 struct TaskFile: Decodable, Identifiable {
@@ -198,6 +250,8 @@ struct Proposal: Decodable {
     let files: [ChangedFile]
     let previewCommand: String?
     let localCommands: LocalCommands?
+    let checkResults: [CheckResult]?
+    let updatedAt: Int64?
 }
 
 struct ChangedFile: Decodable, Identifiable {

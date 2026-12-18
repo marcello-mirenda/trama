@@ -67,6 +67,12 @@ struct TaskRow: View {
                 if let verification = task.verification {
                     Label(task.revision == verification.revision ? verification.status.label : "Tests for a previous diff", systemImage: "testtube.2")
                 }
+                if let results = task.checkResults, !results.isEmpty, !task.checksRunning {
+                    let current = results.filter { $0.result.revision == task.revision }
+                    let failed = current.filter { $0.result.status != .passed }.count
+                    Label(current.isEmpty ? "Previous checks" : failed > 0 ? "\(failed) failed" : "\(current.count) passed",
+                          systemImage: "checklist")
+                }
             }
             .font(TramaTheme.font)
             .foregroundStyle(TramaTheme.muted)
@@ -105,9 +111,9 @@ private struct TaskDetailPane: View {
                             }
                             .disabled(workspace.busy || task.stopRequested == true)
                         } else {
-                            Button("Restart", systemImage: "arrow.clockwise") { workspace.restartGoal(task.id) }
+                            Button(task.outcome == "interrupted" ? "Resume" : "Restart", systemImage: "arrow.clockwise") { workspace.restartGoal(task.id) }
                                 .buttonStyle(TramaButtonStyle.secondary)
-                                .disabled(workspace.busy)
+                                .disabled(workspace.busy || task.checksRunning)
                         }
                     }
                 }
@@ -165,13 +171,28 @@ struct TaskDetails: View {
             .font(TramaTheme.font)
             .foregroundStyle(TramaTheme.muted)
 
-            if let path = task.worktreePath, task.state.isOpen {
+            if let path = task.worktreePath {
                 VStack(alignment: .leading, spacing: 5) {
                     Label("Worktree · \(task.baseCommit.prefix(8))", systemImage: "folder")
                         .foregroundStyle(TramaTheme.muted)
                     Text(path).textSelection(.enabled)
                 }
                 .font(TramaTheme.font)
+            }
+
+            if let execution = task.execution {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Execution settings").font(TramaTheme.emphasis)
+                    Text("Primary · \(execution.primary.summary(defaultModel: "Provider default"))")
+                    Text("Subagents · \(execution.subagents.summary(defaultModel: "Inherit"))")
+                    if task.agentId == "codex", task.skillId == "review-go-changes" {
+                        Text("Correctness reviewer · \(execution.reviewGo.correctness.summary(defaultModel: "Inherit"))")
+                        Text("Test coverage reviewer · \(execution.reviewGo.testCoverage.summary(defaultModel: "Inherit"))")
+                    }
+                }
+                .font(TramaTheme.font)
+                .foregroundStyle(TramaTheme.muted)
+                .textSelection(.enabled)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -211,6 +232,32 @@ struct TaskDetails: View {
             }
             .projectCard()
 
+            if task.state == .interrupted, let snapshot = task.savedDiff {
+                DisclosureGroup("Last saved diff · \(snapshot.revision.prefix(8))") {
+                    DiffFilesView(files: snapshot.files, layout: .inline)
+                        .frame(minHeight: 230, idealHeight: 300)
+                }
+                .projectCard()
+            }
+
+            if !task.state.isOpen, let comments = task.reviewComments, !comments.isEmpty {
+                DisclosureGroup("Review comments") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(comments) { comment in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(comment.reference).font(TramaTheme.emphasis)
+                                Text("\(comment.status.rawValue.capitalized) · \(comment.revision.prefix(8))")
+                                    .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
+                                Text(comment.text)
+                            }
+                            .textSelection(.enabled)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .projectCard()
+            }
+
             VStack(alignment: .leading, spacing: 8) {
                 Text("Result").font(TramaTheme.emphasis)
                 Text(task.summary)
@@ -248,8 +295,19 @@ struct TaskDetails: View {
             }
 
             if showsTests {
-                VerificationDetails(verification: task.verification, revision: task.revision)
+                if let checks = task.checkResults, !checks.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Verification checks").font(TramaTheme.emphasis)
+                        ForEach(checks) { check in
+                            CheckResultRow(recorded: check, revision: task.revision)
+                        }
+                    }
                     .projectCard()
+                }
+                if task.verification != nil || task.checkResults?.isEmpty != false {
+                    VerificationDetails(verification: task.verification, revision: task.revision)
+                        .projectCard()
+                }
             }
         }
     }
@@ -267,11 +325,12 @@ struct VerificationDetails: View {
                     Label(verification.status.label, systemImage: verification.status == .passed ? "checkmark.circle" : "exclamationmark.circle")
                         .foregroundStyle(verification.status == .passed ? TramaTheme.success : TramaTheme.failure)
                     if let code = verification.exitCode { Text("Exit code \(code)") }
+                    if let duration = verification.durationLabel { Text(duration) }
                     Spacer(minLength: 8)
                     Text(verification.date, format: .dateTime.day().month(.abbreviated).hour().minute())
                 }
                 .font(TramaTheme.font)
-                if let revision, revision != verification.revision {
+                if revision != verification.revision {
                     Label("This result is for a previous diff.", systemImage: "arrow.clockwise")
                         .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                 }
