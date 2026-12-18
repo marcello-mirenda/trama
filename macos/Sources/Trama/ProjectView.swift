@@ -75,7 +75,7 @@ struct ProjectView: View {
                         openLocalChanges: { showsLocalChanges = true }
                     )
                 case .tasks:
-                    TaskHistoryView(workspace: workspace, selection: $selectedTask, openGoal: openGoal)
+                    TaskHistoryView(workspace: workspace, selection: $selectedTask, newGoal: openGoal, openGoal: openExistingGoal)
                 case .skills:
                     SkillsView(workspace: workspace, openSkill: openSkill)
                 case .repository:
@@ -141,7 +141,12 @@ struct ProjectView: View {
     private var openSkill: SkillFile? { workspace.openPath.flatMap(SkillFile.init(path:)) }
 
     private func openGoal() {
-        if workspace.goal?.state.isOpen != true { workspace.newGoal() }
+        workspace.newGoal()
+        showsGoal = true
+    }
+
+    private func openExistingGoal(_ id: String) {
+        workspace.openTask(id)
         showsGoal = true
     }
 
@@ -152,6 +157,7 @@ struct ProjectView: View {
 
     private func selectLatestTask() {
         guard let goal = workspace.goal else { return }
+        defer { workspace.newGoal() }
         if goal.state == .queued {
             gitTab = .branches
             selectedBranch = goal.id

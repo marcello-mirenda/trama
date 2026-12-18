@@ -17,7 +17,6 @@ import (
 
 var (
 	ErrInvalidPrompt    = errors.New("invalid goal description")
-	ErrActiveGoal       = errors.New("the repository already has an active goal")
 	ErrUnknownGoal      = errors.New("unknown goal")
 	ErrClosedGoal       = errors.New("the goal is closed")
 	ErrReviewNeeded     = errors.New("a current, non-empty review is required")
@@ -56,6 +55,7 @@ type Info struct {
 	Prompt         string          `json:"prompt"`
 	Clarifications []Clarification `json:"clarifications,omitempty"`
 	Branch         string          `json:"branch"`
+	WorktreePath   string          `json:"worktreePath,omitempty"`
 	BaseCommit     string          `json:"baseCommit"`
 	State          string          `json:"state"`
 	Outcome        string          `json:"outcome"`
@@ -137,7 +137,6 @@ type execution struct {
 type Service struct {
 	runner     Runner
 	mu         sync.Mutex
-	active     map[string]string
 	goals      map[string]*execution
 	starts     sync.WaitGroup
 	runs       sync.WaitGroup
@@ -150,7 +149,7 @@ type Service struct {
 func New(runner Runner, dataRoot string) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		runner: runner, dataRoot: dataRoot, active: make(map[string]string), goals: make(map[string]*execution),
+		runner: runner, dataRoot: dataRoot, goals: make(map[string]*execution),
 		runContext: ctx, stopRuns: cancel,
 	}
 }
@@ -236,11 +235,6 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 		s.mu.Unlock()
 		return Info{}, ErrServiceClosed
 	}
-	if _, exists := s.active[key]; exists {
-		s.mu.Unlock()
-		return Info{}, ErrActiveGoal
-	}
-	s.active[key] = ""
 	s.starts.Add(1)
 	s.mu.Unlock()
 	defer s.starts.Done()
@@ -256,39 +250,41 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 		err = ErrUnavailableSkill
 	}
 	if err != nil {
-		s.mu.Lock()
-		delete(s.active, key)
-		s.mu.Unlock()
 		return Info{}, err
 	}
 	info := Info{
 		ID: id, ProjectID: project.ID(), AgentID: agentID, SkillID: skillID, Prompt: prompt, Branch: worktree.Branch(), BaseCommit: worktree.BaseCommit(),
-		Clarifications: clarifications,
-		State:          running, Outcome: running, Summary: "The agent is preparing the proposal.",
+		Clarifications: clarifications, WorktreePath: worktree.Directory(),
+		State: running, Outcome: running, Summary: "The agent is preparing the proposal.",
 		CreatedAt: started, UpdatedAt: time.Now().UnixMilli(),
 	}
-	s.record(&info)
 	runCtx, stop := context.WithCancel(s.runContext)
 	g := &execution{runner: runner, info: info, worktree: worktree, key: key, stop: stop}
+	g.mu.Lock()
 	s.mu.Lock()
 	s.goals[id] = g
-	s.active[key] = id
 	s.mu.Unlock()
+	s.record(&g.info)
+	info = g.info
+	g.mu.Unlock()
 	if agentID == "demo" {
-		return s.run(runCtx, g, runner), nil
+		return s.run(runCtx, g, runner, false), nil
 	}
 	s.runs.Add(1)
 	go func() {
 		defer s.runs.Done()
-		s.run(runCtx, g, runner)
+		s.run(runCtx, g, runner, false)
 	}()
 	return info, nil
 }
 
-func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
+func (s *Service) run(ctx context.Context, g *execution, runner Runner, restarting bool) Info {
 	defer g.stop()
 	g.mu.Lock()
 	prompt := g.info.implementationPrompt()
+	if restarting {
+		prompt += "\n\nContinue from the existing changes in this worktree. Inspect the work already done and complete the objective and any previous review feedback."
+	}
 	g.mu.Unlock()
 	summary, err := runner.Run(ctx, g.worktree.Directory(), prompt, func(update ActivityUpdate) {
 		g.mu.Lock()
@@ -310,6 +306,7 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 	g.info.Outcome = "completed"
 	g.info.Summary = summary
 	g.info.LiveActivity = ""
+	g.info.StopRequested = false
 	unfinished := "unknown"
 	switch {
 	case errors.Is(ctx.Err(), context.Canceled):
@@ -327,6 +324,12 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner) Info {
 		g.addEvent(ActivityUpdate{Kind: "error", Message: g.info.Summary})
 	}
 	g.finishActivity(unfinished)
+	// Keep the affected paths available for comparing concurrent proposals before opening their diffs.
+	if changes, err := g.worktree.Changes(s.runContext); err == nil {
+		g.info.setFiles(changes)
+	} else if s.runContext.Err() == nil {
+		log.Printf("list task changes: %v", err)
+	}
 	g.addEvent(ActivityUpdate{Kind: "status", Message: "The worktree is ready for review."})
 	s.record(&g.info)
 	return g.info
@@ -409,22 +412,6 @@ func (s *Service) Cancel(id string) (Info, error) {
 	return g.info, nil
 }
 
-func (s *Service) Active(project *repository.Project) *Info {
-	s.mu.Lock()
-	g := s.goals[s.active[project.RepositoryKey()]]
-	s.mu.Unlock()
-	if g == nil {
-		return nil
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if (g.info.State != running && g.info.State != inReview) || g.info.ProjectID != project.ID() {
-		return nil
-	}
-	info := g.info
-	return &info
-}
-
 func (s *Service) Review(ctx context.Context, id string) (ReviewResult, error) {
 	g, err := s.lookup(id)
 	if err != nil {
@@ -454,14 +441,18 @@ func (s *Service) Review(ctx context.Context, id string) (ReviewResult, error) {
 		log.Printf("detect preview for %s: %v", id, previewErr)
 	}
 	g.info.PreviewCommand = command
-	g.info.Revision = proposal.Revision
-	g.info.Files = make([]File, 0, len(proposal.Files))
-	for _, file := range proposal.Files {
-		g.info.Files = append(g.info.Files, File{Path: file.Path, Status: file.Status})
-	}
+	g.info.setFiles(proposal)
 	g.reviewed = proposal.Revision
 	s.record(&g.info)
 	return ReviewResult{Proposal: proposal, PreviewCommand: command}, nil
+}
+
+func (info *Info) setFiles(proposal repository.Proposal) {
+	info.Revision = proposal.Revision
+	info.Files = make([]File, 0, len(proposal.Files))
+	for _, file := range proposal.Files {
+		info.Files = append(info.Files, File{Path: file.Path, Status: file.Status})
+	}
 }
 
 func (s *Service) Accept(ctx context.Context, id, revision string, confirmFailedTests bool) (Info, error) {
@@ -594,11 +585,9 @@ func (s *Service) lookup(id string) (*execution, error) {
 
 func (s *Service) finish(g *execution, state string) Info {
 	g.info.State = state
+	g.info.WorktreePath = ""
 	g.info.UpdatedAt = time.Now().UnixMilli()
 	s.record(&g.info)
-	s.mu.Lock()
-	delete(s.active, g.key)
-	s.mu.Unlock()
 	return g.info
 }
 
@@ -616,6 +605,30 @@ func (s *Service) Revise(ctx context.Context, id, revision, message string) (Inf
 	if err := g.checkRevision(ctx, revision); err != nil {
 		return Info{}, err
 	}
+	return s.rerun(g, message)
+}
+
+func (s *Service) Restart(ctx context.Context, id string) (Info, error) {
+	g, err := s.lookup(id)
+	if err != nil {
+		return Info{}, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.info.State == running {
+		return Info{}, ErrGoalRunning
+	}
+	if g.info.State != inReview {
+		return Info{}, ErrClosedGoal
+	}
+	if _, err := g.worktree.Tree(ctx); err != nil {
+		return Info{}, err
+	}
+	return s.rerun(g, "")
+}
+
+// rerun is called with the execution locked, after validating its worktree.
+func (s *Service) rerun(g *execution, message string) (Info, error) {
 	if err := g.clearPreview(); err != nil {
 		return Info{}, err
 	}
@@ -635,18 +648,24 @@ func (s *Service) Revise(ctx context.Context, id, revision, message string) (Inf
 	g.info.Build = nil
 	g.info.PreviewCommand = ""
 	g.info.StopRequested = false
-	g.info.Feedback = append(g.info.Feedback, ReviewRound{Summary: g.info.Summary, Feedback: message})
 	// CLI item identifiers are local to a single agent invocation.
 	g.info.Activity = slices.Clone(g.info.Activity)
 	for i := range g.info.Activity {
 		g.info.Activity[i].itemID = ""
 	}
-	g.addEvent(ActivityUpdate{Kind: "status", Message: "Review feedback: " + message})
-	g.info.State, g.info.Outcome, g.info.Summary = running, running, "Revising the proposal."
+	g.info.State, g.info.Outcome = running, running
+	if message == "" {
+		g.addEvent(ActivityUpdate{Kind: "status", Message: "Agent restarted in the existing worktree."})
+		g.info.Summary = "Continuing the proposal."
+	} else {
+		g.info.Feedback = append(slices.Clone(g.info.Feedback), ReviewRound{Summary: g.info.Summary, Feedback: message})
+		g.addEvent(ActivityUpdate{Kind: "status", Message: "Review feedback: " + message})
+		g.info.Summary = "Revising the proposal."
+	}
 	s.record(&g.info)
 	go func() {
 		defer s.runs.Done()
-		s.run(runCtx, g, g.runner)
+		s.run(runCtx, g, g.runner, message == "")
 	}()
 	return g.info, nil
 }

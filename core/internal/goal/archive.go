@@ -131,6 +131,7 @@ func (s *Service) readTask(projectID, id string) (Info, error) {
 	}
 	if info.State == inReview || info.State == running {
 		info.State = interrupted
+		info.WorktreePath = ""
 	}
 	return info, nil
 }

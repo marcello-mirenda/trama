@@ -300,7 +300,7 @@ struct GoalView: View {
                 }
                 Spacer()
                 Button(goal.stopRequested == true ? "Stopping…" : "Stop", role: .destructive) {
-                    workspace.cancelGoal()
+                    workspace.cancelGoal(goal.id)
                 }
                 .disabled(workspace.busy || goal.stopRequested == true)
             }
@@ -309,6 +309,12 @@ struct GoalView: View {
 
     private func review(_ goal: GoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            let overlapping = workspace.overlappingFiles(for: goal)
+            if !overlapping.isEmpty {
+                Label("\(overlapping.count) file(s) also changed in other proposals", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(TramaTheme.warning)
+                    .help(overlapping.joined(separator: "\n"))
+            }
             Picker("Review section", selection: $tab) {
                 ForEach(Tab.allCases.filter { $0 != .activity || goal.activity?.isEmpty == false }, id: \.self) {
                     Text($0.rawValue).tag($0)
@@ -363,6 +369,10 @@ struct GoalView: View {
                 Button("Refresh diff", systemImage: "arrow.clockwise") { workspace.refreshProposal() }
                     .buttonStyle(TramaButtonStyle.secondary)
                     .disabled(workspace.busy)
+                Button("Restart", systemImage: "arrow.clockwise") { workspace.restartGoal(goal.id) }
+                    .buttonStyle(TramaButtonStyle.secondary)
+                    .disabled(workspace.busy)
+                    .help("Continue the objective and feedback in this worktree")
                 Spacer()
                 Button("Discard proposal", role: .destructive) { confirmDiscard = true }
                     .disabled(workspace.busy)

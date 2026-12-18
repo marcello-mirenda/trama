@@ -98,29 +98,52 @@ func (w *Worktree) Review(ctx context.Context) (Proposal, error) {
 	return reviewTree(ctx, w.path, w.base.commit, revision)
 }
 
-func reviewTree(ctx context.Context, directory, base, revision string) (Proposal, error) {
-	proposal := Proposal{Revision: revision, Files: []ChangedFile{}}
-	names, err := treeDiff(ctx, directory, maxReviewBytes, base, revision, "", "--name-status", "-z")
+// Changes records the affected files without generating each file's patch.
+func (w *Worktree) Changes(ctx context.Context) (Proposal, error) {
+	ctx, cancel := context.WithTimeout(ctx, reviewTimeout)
+	defer cancel()
+	revision, err := w.stage(ctx)
 	if err != nil {
 		return Proposal{}, err
 	}
+	proposal, _, err := changedFiles(ctx, w.path, w.base.commit, revision)
+	return proposal, err
+}
+
+func changedFiles(ctx context.Context, directory, base, revision string) (Proposal, int, error) {
+	proposal := Proposal{Revision: revision, Files: []ChangedFile{}}
+	names, err := treeDiff(ctx, directory, maxReviewBytes, base, revision, "", "--name-status", "-z")
+	if err != nil {
+		return Proposal{}, 0, err
+	}
+	remaining := maxReviewBytes - len(names)
 	if names == "" {
-		return proposal, nil
+		return proposal, remaining, nil
 	}
 	records := strings.Split(strings.TrimSuffix(names, "\x00"), "\x00")
 	if len(records)%2 != 0 {
-		return Proposal{}, ErrUnreadableDiff
+		return Proposal{}, 0, ErrUnreadableDiff
 	}
-	remaining := maxReviewBytes - len(names)
 	for i := 0; i < len(records); i += 2 {
 		status, path := records[i], records[i+1]
 		if validatePath(path) != nil || len(status) != 1 {
-			return Proposal{}, ErrUnreadableDiff
+			return Proposal{}, 0, ErrUnreadableDiff
 		}
+		proposal.Files = append(proposal.Files, ChangedFile{Path: path, Status: status})
+	}
+	return proposal, remaining, nil
+}
+
+func reviewTree(ctx context.Context, directory, base, revision string) (Proposal, error) {
+	proposal, remaining, err := changedFiles(ctx, directory, base, revision)
+	if err != nil {
+		return Proposal{}, err
+	}
+	for i := range proposal.Files {
 		if remaining <= 0 {
 			return Proposal{}, ErrProposalTooLarge
 		}
-		patch, err := treeDiff(ctx, directory, remaining, base, revision, path,
+		patch, err := treeDiff(ctx, directory, remaining, base, revision, proposal.Files[i].Path,
 			"--submodule=short", "--binary", "--full-index", "--src-prefix=a/", "--dst-prefix=b/")
 		if err != nil {
 			return Proposal{}, err
@@ -128,7 +151,7 @@ func reviewTree(ctx context.Context, directory, base, revision string) (Proposal
 		if patch == "" || !utf8.ValidString(patch) {
 			return Proposal{}, ErrUnreadableDiff
 		}
-		proposal.Files = append(proposal.Files, ChangedFile{Path: path, Status: status, Patch: patch})
+		proposal.Files[i].Patch = patch
 		remaining -= len(patch)
 	}
 	return proposal, nil
@@ -174,6 +197,8 @@ func (w *Worktree) SaveProposal(ctx context.Context, id, reviewed string) (Propo
 }
 
 func (w *Worktree) Remove(ctx context.Context) error {
+	w.project.mu.Lock()
+	defer w.project.mu.Unlock()
 	if w.removed {
 		return nil
 	}

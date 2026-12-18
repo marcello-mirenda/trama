@@ -61,10 +61,10 @@ func TestProjectAnalysisAndTaskSurviveRestart(t *testing.T) {
 	reopened := New("test-token", data)
 	t.Cleanup(reopened.Close)
 	dashboard := responseAs[projectResponse](t, goalRequest(t, reopened, "POST", "/v1/projects/open", http.StatusOK, open))
-	if dashboard.Analysis == nil || !strings.Contains(dashboard.Analysis.Markdown, "Keep this note.") || dashboard.Dirty || dashboard.ActiveGoal != nil {
+	if dashboard.Analysis == nil || !strings.Contains(dashboard.Analysis.Markdown, "Keep this note.") || dashboard.Dirty {
 		t.Fatalf("unexpected reopened project: %+v", dashboard)
 	}
-	if len(dashboard.Tasks) != 1 || dashboard.Tasks[0].ID != started.ID || dashboard.Tasks[0].Verification == nil ||
+	if len(dashboard.Tasks) != 1 || dashboard.Tasks[0].State != "queued" || dashboard.Tasks[0].ID != started.ID || dashboard.Tasks[0].Verification == nil ||
 		dashboard.Tasks[0].Verification.Output != "" || len(dashboard.Tasks[0].Files) != 1 {
 		t.Fatalf("unexpected task summary: %+v", dashboard.Tasks)
 	}

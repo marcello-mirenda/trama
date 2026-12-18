@@ -16,7 +16,6 @@ struct ProjectSnapshot: Decodable {
     let files: [String]
     let commits: [GitCommit]?
     let proposals: [GitProposalBranch]?
-    let activeGoal: GoalInfo?
     let analysis: ProjectAnalysis?
     let tasks: [GoalInfo]
     let warnings: [String]?
@@ -224,6 +223,10 @@ struct LocalClient {
 
     func cancel(goal: String) async throws -> GoalInfo {
         try await request("POST", "/v1/goals/\(goal)/cancel")
+    }
+
+    func restart(goal: String) async throws -> GoalInfo {
+        try await request("POST", "/v1/goals/\(goal)/restart")
     }
 
     func review(goal: String) async throws -> Proposal {

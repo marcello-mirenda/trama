@@ -41,13 +41,8 @@ func (s server) brainstormGoal(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, 6*goal.MaxPromptBytes+1024, &request) {
 		return
 	}
-	project, err := s.repositories.Project(r.PathValue("id"))
-	if err != nil {
+	if _, err := s.repositories.Project(r.PathValue("id")); err != nil {
 		respond(w, nil, err)
-		return
-	}
-	if s.goals.Active(project) != nil {
-		respond(w, nil, goal.ErrActiveGoal)
 		return
 	}
 	questions, err := goal.Brainstorm(r.Context(), request.Prompt, request.AgentID)
@@ -70,6 +65,11 @@ func (s server) agents(w http.ResponseWriter, r *http.Request) {
 func (s server) cancelGoal(w http.ResponseWriter, r *http.Request) {
 	stopping, err := s.goals.Cancel(r.PathValue("id"))
 	respond(w, stopping, err)
+}
+
+func (s server) restartGoal(w http.ResponseWriter, r *http.Request) {
+	started, err := s.goals.Restart(r.Context(), r.PathValue("id"))
+	respond(w, started, err)
 }
 
 func (s server) reviewGoal(w http.ResponseWriter, r *http.Request) {

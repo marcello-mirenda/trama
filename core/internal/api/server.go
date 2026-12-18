@@ -55,6 +55,7 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("POST /v1/goals", s.startGoal)
 	mux.HandleFunc("GET /v1/agents", s.agents)
 	mux.HandleFunc("POST /v1/goals/{id}/cancel", s.cancelGoal)
+	mux.HandleFunc("POST /v1/goals/{id}/restart", s.restartGoal)
 	mux.HandleFunc("GET /v1/goals/{id}/diff", s.reviewGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/accept", s.acceptGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/discard", s.discardGoal)
@@ -110,14 +111,13 @@ func (s server) project(w http.ResponseWriter, r *http.Request) {
 
 type projectResponse struct {
 	repository.Snapshot
-	ActiveGoal *goal.Info       `json:"activeGoal,omitempty"`
-	Analysis   *analysis.Report `json:"analysis,omitempty"`
-	Tasks      []goal.Info      `json:"tasks"`
-	Warnings   []string         `json:"warnings,omitempty"`
+	Analysis *analysis.Report `json:"analysis,omitempty"`
+	Tasks    []goal.Info      `json:"tasks"`
+	Warnings []string         `json:"warnings,omitempty"`
 }
 
 func (s server) writeProject(w http.ResponseWriter, project *repository.Project, snapshot repository.Snapshot, regenerate bool) {
-	response := projectResponse{Snapshot: snapshot, ActiveGoal: s.goals.Active(project)}
+	response := projectResponse{Snapshot: snapshot}
 	loadAnalysis := analysis.Load
 	if regenerate {
 		loadAnalysis = analysis.Regenerate
@@ -267,8 +267,6 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusConflict, "Confirm that you want to accept the proposal with failing tests.")
 	case errors.Is(err, goal.ErrUnknownGoal):
 		problem(w, http.StatusNotFound, "The task is unavailable in this session.")
-	case errors.Is(err, goal.ErrActiveGoal):
-		problem(w, http.StatusConflict, "This repository already has an open proposal. Reopen the worktree where you started it.")
 	case errors.Is(err, goal.ErrClosedGoal):
 		problem(w, http.StatusConflict, "The proposal is already closed.")
 	case errors.Is(err, goal.ErrGoalRunning):

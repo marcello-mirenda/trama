@@ -35,10 +35,10 @@ final class Workspace: ObservableObject {
     private var daemon: Daemon?
     var repositoryClient: LocalClient? { daemon?.client }
     private var document: FileDocument?
-    private var goalMonitor: Task<Void, Never>?
-    private var projectsWithProposals: Set<String> = []
+    private var goalMonitors: [String: Task<Void, Never>] = [:]
+    private var openTasksByProject: [String: Set<String>] = [:]
 
-    var hasPendingProposal: Bool { !projectsWithProposals.isEmpty }
+    var hasPendingProposal: Bool { openTasksByProject.values.contains { !$0.isEmpty } }
 
     var reviewComments: [ReviewComment] {
         guard let id = goal?.id else { return [] }
@@ -46,6 +46,13 @@ final class Workspace: ObservableObject {
     }
 
     var reviewDrafts: [ReviewComment] { reviewComments.filter { $0.status == .draft } }
+
+    func overlappingFiles(for task: GoalInfo) -> [String] {
+        let paths = Set((task.files ?? []).map(\.path))
+        let otherPaths = Set(tasks.filter { $0.id != task.id && ($0.state == .review || $0.state == .queued) }
+            .flatMap { ($0.files ?? []).map(\.path) })
+        return paths.intersection(otherPaths).sorted()
+    }
 
     var hasChanges: Bool {
         guard let document else { return false }
@@ -74,7 +81,8 @@ final class Workspace: ObservableObject {
             run {
                 if self.daemon?.isRunning != true {
                     self.daemon = try await Daemon.start()
-                    self.projectsWithProposals.removeAll()
+                    self.openTasksByProject.removeAll()
+                    self.stopMonitoringTasks()
                     self.reviewCommentsByGoal.removeAll()
                     self.setGoal(nil)
                 }
@@ -208,7 +216,6 @@ final class Workspace: ObservableObject {
                 if let latest = try? await client.project(id: project.id) { self.updateProject(latest) }
                 throw error
             }
-            self.projectsWithProposals.insert(project.id)
             self.setGoal(started)
             if started.state == .review { self.applyProposal(try await client.review(goal: started.id)) }
         }
@@ -219,13 +226,40 @@ final class Workspace: ObservableObject {
         runGoal { self.updateProject(try await client.project(id: project.id)) }
     }
 
-    func cancelGoal() {
-        guard let goal, goal.state == .running, let client = daemon?.client else { return }
+    func openTask(_ id: String) {
+        guard !busy, let task = tasks.first(where: { $0.id == id }), task.state.isOpen,
+              let client = daemon?.client else { return }
+        setGoal(task)
         runGoal {
-            let latest = try await client.cancel(goal: goal.id)
+            let latest = try await client.task(project: task.projectId, id: task.id)
             self.mergeGoal(latest)
-            if latest.state == .review, self.proposal == nil {
-                self.applyProposal(try await client.review(goal: latest.id))
+            if self.goal?.state == .review {
+                self.applyProposal(try await client.review(goal: task.id))
+            }
+        }
+    }
+
+    func cancelGoal(_ id: String) {
+        guard let task = tasks.first(where: { $0.id == id }), task.state == .running,
+              let client = daemon?.client else { return }
+        runGoal(taskID: id) {
+            let latest = try await client.cancel(goal: id)
+            self.mergeGoal(latest)
+            if self.goal?.id == id, latest.state == .review, self.proposal == nil {
+                self.applyProposal(try await client.review(goal: id))
+            }
+        }
+    }
+
+    func restartGoal(_ id: String) {
+        guard let task = tasks.first(where: { $0.id == id }), task.state == .review,
+              let client = daemon?.client else { return }
+        runGoal(taskID: id) {
+            let restarted = try await client.restart(goal: id)
+            if self.goal?.id == id {
+                self.setGoal(restarted)
+            } else {
+                self.updateTask(restarted)
             }
         }
     }
@@ -242,7 +276,6 @@ final class Workspace: ObservableObject {
         guard let goal, let proposal, !proposal.files.isEmpty, let client = daemon?.client else { return }
         runGoal {
             let accepted = try await client.accept(goal: goal.id, revision: proposal.revision, confirmFailedTests: confirmFailedTests)
-            self.projectsWithProposals.remove(accepted.projectId)
             self.reviewCommentsByGoal.removeValue(forKey: goal.id)
             self.setGoal(accepted)
             do {
@@ -320,7 +353,6 @@ final class Workspace: ObservableObject {
         guard let goal, let client = daemon?.client else { return }
         runGoal {
             let discarded = try await client.discard(goal: goal.id)
-            self.projectsWithProposals.remove(discarded.projectId)
             self.reviewCommentsByGoal.removeValue(forKey: goal.id)
             self.setGoal(discarded)
         }
@@ -379,10 +411,16 @@ final class Workspace: ObservableObject {
 
     func newGoal() { setGoal(nil) }
 
-    private func runGoal(_ operation: @escaping @MainActor () async throws -> Void) {
+    private func runGoal(taskID: String? = nil, _ operation: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
         goalError = nil
-        run(reportError: { self.goalError = $0 }, operation)
+        run(reportError: { message in
+            if let taskID, self.goal?.id != taskID {
+                self.errorMessage = message
+            } else {
+                self.goalError = message
+            }
+        }, operation)
     }
 
     private func run(
@@ -409,72 +447,81 @@ final class Workspace: ObservableObject {
     }
 
     private func updateProject(_ snapshot: ProjectSnapshot) {
-        if project?.id != snapshot.id {
+        let changedProject = project?.id != snapshot.id
+        if changedProject {
             gitMessage = nil
             localChanges = nil
             localChangesError = nil
             localChangesMessage = nil
+            stopMonitoringTasks()
+            setGoal(nil)
         }
         if project?.files != snapshot.files {
             files = FileNode.tree(snapshot.files)
             skills = snapshot.files.compactMap(SkillFile.init(path:))
         }
+        let previous = changedProject ? [:] : Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, $0) })
         project = snapshot
-        tasks = snapshot.tasks
-        if goal?.state.isOpen == false, let current = goal,
-           let updated = tasks.first(where: { $0.id == current.id && $0.state != current.state }) {
-            goal = updated
-        }
-        if let active = snapshot.activeGoal {
-            projectsWithProposals.insert(snapshot.id)
-            if goal?.id == active.id {
-                if proposal?.revision != active.revision { proposal = nil }
-                mergeGoal(active)
-                monitorGoal()
-            } else {
-                setGoal(active)
+        tasks = snapshot.tasks.map { task in
+            if let local = previous[task.id],
+               local.updatedAt > task.updatedAt || (local.updatedAt == task.updatedAt && local.state == task.state) {
+                return local
             }
-        } else {
-            projectsWithProposals.remove(snapshot.id)
-            if goal?.projectId != snapshot.id || goal?.state.isOpen == true { setGoal(nil) }
+            return task
+        }
+        openTasksByProject[snapshot.id] = Set(tasks.filter { $0.state.isOpen }.map(\.id))
+        for task in tasks { monitorTask(task) }
+        if let current = goal, let updated = tasks.first(where: { $0.id == current.id }),
+           updated.updatedAt > current.updatedAt || updated.state != current.state {
+            if proposal?.revision != updated.revision { proposal = nil }
+            goal = updated
         }
     }
 
     private func setGoal(_ newGoal: GoalInfo?) {
-        goalMonitor?.cancel()
-        goalMonitor = nil
         goal = newGoal
         proposal = nil
         goalError = nil
         if let newGoal { updateTask(newGoal) }
-        monitorGoal()
     }
 
     private func mergeGoal(_ latest: GoalInfo) {
-        guard let current = goal, current.id == latest.id, current.updatedAt <= latest.updatedAt,
-              current.state == .running || latest.state != .running else { return }
-        goal = latest
+        if let current = tasks.first(where: { $0.id == latest.id }),
+           current.updatedAt > latest.updatedAt || (current.state != .running && latest.state == .running) {
+            return
+        }
+        if goal?.id == latest.id { goal = latest }
         updateTask(latest)
     }
 
-    private func monitorGoal() {
-        guard goalMonitor == nil, let goal, goal.state == .running, let client = daemon?.client else { return }
-        goalMonitor = Task { [weak self] in
+    private func stopMonitoringTasks() {
+        for monitor in goalMonitors.values { monitor.cancel() }
+        goalMonitors.removeAll()
+    }
+
+    private func monitorTask(_ task: GoalInfo) {
+        if task.state != .running {
+            goalMonitors.removeValue(forKey: task.id)?.cancel()
+            return
+        }
+        guard goalMonitors[task.id] == nil, let client = daemon?.client else { return }
+        goalMonitors[task.id] = Task { [weak self] in
             while !Task.isCancelled {
                 do {
                     try await Task.sleep(for: .seconds(1))
-                    let latest = try await client.task(project: goal.projectId, id: goal.id)
-                    guard !Task.isCancelled, let self, self.goal?.id == goal.id else { return }
+                    let latest = try await client.task(project: task.projectId, id: task.id)
+                    guard !Task.isCancelled, let self, self.project?.id == task.projectId else { return }
                     self.mergeGoal(latest)
                     if latest.state != .running {
-                        self.goalMonitor = nil
-                        if latest.state == .review && self.proposal == nil { self.refreshProposal() }
+                        if self.goal?.id == latest.id, latest.state == .review, self.proposal == nil {
+                            self.refreshProposal()
+                        }
                         return
                     }
                 } catch {
-                    guard !Task.isCancelled, let self, self.goal?.id == goal.id else { return }
-                    self.goalMonitor = nil
-                    self.goalError = error.localizedDescription
+                    guard !Task.isCancelled, let self, self.project?.id == task.projectId else { return }
+                    self.goalMonitors.removeValue(forKey: task.id)
+                    if self.goal?.id == task.id { self.goalError = error.localizedDescription }
                     return
                 }
             }
@@ -483,7 +530,7 @@ final class Workspace: ObservableObject {
 
     func reloadActivity() {
         goalError = nil
-        monitorGoal()
+        if let goal { monitorTask(goal) }
     }
 
     private func applyProposal(_ proposal: Proposal) {
@@ -496,11 +543,18 @@ final class Workspace: ObservableObject {
     }
 
     private func updateTask(_ task: GoalInfo) {
+        if task.state.isOpen {
+            openTasksByProject[task.projectId, default: []].insert(task.id)
+        } else {
+            openTasksByProject[task.projectId]?.remove(task.id)
+        }
+        guard project?.id == task.projectId else { return }
         if let index = tasks.firstIndex(where: { $0.id == task.id }) {
             tasks[index] = task
         } else {
             tasks.insert(task, at: 0)
         }
+        monitorTask(task)
     }
 }
 

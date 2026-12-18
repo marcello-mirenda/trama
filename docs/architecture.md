@@ -25,7 +25,7 @@ The app starts `tramad` and sends a per-launch random token over a pipe. The dae
 | Start a task | `POST /v1/goals` |
 | Inspect the proposal | `GET /v1/goals/{id}/diff` |
 | Continue the task or build a local preview | POST /v1/goals/{id}/revise with revision and feedback, or POST /v1/goals/{id}/preview with revision |
-| Stop, test, accept, or discard a task | `POST /v1/goals/{id}/cancel`, `/verify`, `/accept`, or `/discard` |
+| Stop, restart, test, accept, or discard a task | `POST /v1/goals/{id}/cancel`, `/restart`, `/verify`, `/accept`, or `/discard` |
 | Inspect a proposal branch | `GET /v1/projects/{id}/proposals/{proposal}/diff` |
 | Merge or restore a proposal branch | `POST /v1/projects/{id}/proposals/{proposal}/merge` or `/restore` |
 | Prepare or create a pull request | `GET` or `POST /v1/projects/{id}/proposals/{proposal}/pull-request` |
@@ -34,7 +34,7 @@ Project snapshots list tracked regular files and untracked regular files that Gi
 
 ## Task lifecycle
 
-The Go service allows one open task per repository and starts it in a detached worktree at the target branch's current commit. The daemon collects normalized activity events while the agent runs and archives them with the task. The proposal diff comes from the worktree relative to its base. A task enters review with an outcome of `completed`, `interrupted`, or `failed`, with any partial changes available in the diff. During normal shutdown, the service removes open worktrees and records their tasks as interrupted. [Git worktree](https://git-scm.com/docs/git-worktree)
+The Go service supports concurrent tasks in a repository. Each task has its own detached worktree at the target branch's current commit, agent process and review state. Project snapshots list tasks by ID. The daemon collects normalized activity events while the agent runs and archives them with the task. The proposal diff comes from the worktree relative to its base. A task enters review with an outcome of `completed`, `interrupted`, or `failed`, with any partial changes available in the diff. Restarting a task in review starts a new invocation of the same agent in its existing worktree, preserving partial changes, clarification answers, feedback and activity. Prior review, test and preview results are invalidated. During normal shutdown, the service removes open worktrees and records their tasks as interrupted. [Git worktree](https://git-scm.com/docs/git-worktree)
 
 Accepting a proposal reconstructs the reviewed tree and atomically creates a local branch and a Git ref to the exact commit. Merging is a separate operation. Tests compare the proposal branch with the reviewed tree, check that acceptance preserves `HEAD` and the checked-out files, and cover sequential proposals and merge conflicts. Verification results are tied to the tree that was tested. Any change to the diff invalidates that result. [Git update-ref](https://git-scm.com/docs/git-update-ref)
 

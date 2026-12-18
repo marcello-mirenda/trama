@@ -55,7 +55,7 @@ esac
 		t.Fatalf("unexpected questions: %q", questions)
 	}
 	latestProject := responseAs[projectResponse](t, goalRequest(t, handler, "GET", projectPath, http.StatusOK, nil))
-	if latestProject.ActiveGoal != nil || len(latestProject.Tasks) != 0 || fixtureGit(t, root, "worktree", "list", "--porcelain") != before {
+	if len(latestProject.Tasks) != 0 || fixtureGit(t, root, "worktree", "list", "--porcelain") != before {
 		t.Fatal("requesting questions must leave tasks and worktrees untouched")
 	}
 

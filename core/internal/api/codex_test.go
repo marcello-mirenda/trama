@@ -60,6 +60,88 @@ sleep 30
 	assertOriginal(t, root, base)
 }
 
+func TestParallelTasksCanStopAndRestartIndependently(t *testing.T) {
+	root, base := goalFixture(t)
+	executable := filepath.Join(t.TempDir(), "codex-fixture")
+	script := `#!/bin/sh
+set -eu
+if [ -f partial.txt ]; then
+    prompt=$(cat)
+    case "$prompt" in
+        *"Continue from the existing changes in this worktree"*) ;;
+        *) exit 1 ;;
+    esac
+    printf '%s\n' 'resumed proposal' >> partial.txt
+    printf '%s\n' '{"type":"item.completed","item":{"id":"file","type":"file_change","changes":[{"path":"partial.txt"}]}}'
+    printf '%s\n' '{"type":"turn.completed"}'
+    exit 0
+fi
+printf '%s\n' 'partial proposal' > partial.txt
+printf '%s\n' '{"type":"item.completed","item":{"id":"file","type":"file_change","changes":[{"path":"partial.txt"}]}}'
+sleep 30
+`
+	if err := os.WriteFile(executable, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TRAMA_CODEX_PATH", executable)
+	api := New("test-token", t.TempDir())
+	t.Cleanup(api.Close)
+	project := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", http.StatusOK, map[string]string{"path": root}))
+	projectPath := "/v1/projects/" + project.ID
+	start := func(prompt string) goal.Info {
+		t.Helper()
+		return responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", http.StatusCreated,
+			map[string]string{"projectId": project.ID, "agentId": "codex", "prompt": prompt}))
+	}
+	first, second := start("First task"), start("Second task")
+	if first.ID == second.ID || first.WorktreePath == second.WorktreePath || first.WorktreePath == "" || second.WorktreePath == "" {
+		t.Fatal("parallel tasks must have distinct worktrees")
+	}
+	firstTask, secondTask := projectPath+"/tasks/"+first.ID, projectPath+"/tasks/"+second.ID
+	firstPath, secondPath := "/v1/goals/"+first.ID, "/v1/goals/"+second.ID
+	for _, path := range []string{firstTask, secondTask} {
+		waitForTask(t, api, path, func(info goal.Info) bool { return info.State == "running" && len(info.Activity) > 0 })
+	}
+	if snapshot := responseAs[projectResponse](t, goalRequest(t, api, "GET", projectPath, http.StatusOK, nil)); len(snapshot.Tasks) != 2 {
+		t.Fatalf("project did not list both running tasks: %+v", snapshot.Tasks)
+	}
+	goalRequest(t, api, "POST", firstPath+"/restart", http.StatusConflict, nil)
+	goalRequest(t, api, "POST", firstPath+"/cancel", http.StatusOK, nil)
+	stopped := waitForTask(t, api, firstTask, func(info goal.Info) bool { return info.State == "review" })
+	if stopped.Outcome != "interrupted" || stopped.WorktreePath != first.WorktreePath {
+		t.Fatalf("stop lost the first task: %+v", stopped)
+	}
+	partial := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", firstPath+"/diff", http.StatusOK, nil))
+	goalRequest(t, api, "POST", firstPath+"/verify", http.StatusOK, map[string]string{"command": "true"})
+	restarted := responseAs[goal.Info](t, goalRequest(t, api, "POST", firstPath+"/restart", http.StatusOK, nil))
+	if restarted.ID != first.ID || restarted.WorktreePath != first.WorktreePath || restarted.State != "running" ||
+		restarted.StopRequested || restarted.Revision != "" || restarted.Verification != nil {
+		t.Fatalf("restart did not reset the execution on the same worktree: %+v", restarted)
+	}
+	finished := waitForTask(t, api, firstTask, func(info goal.Info) bool { return info.State == "review" })
+	if finished.Outcome != "completed" || len(finished.Activity) <= len(stopped.Activity) {
+		t.Fatalf("restart lost activity or failed: %+v", finished)
+	}
+	updated := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", firstPath+"/diff", http.StatusOK, nil))
+	if updated.Revision == partial.Revision || len(updated.Files) != 1 ||
+		!strings.Contains(updated.Files[0].Patch, "+partial proposal") || !strings.Contains(updated.Files[0].Patch, "+resumed proposal") {
+		t.Fatalf("restart did not preserve and extend partial changes: %+v", updated)
+	}
+	other := responseAs[goal.Info](t, goalRequest(t, api, "GET", secondTask, http.StatusOK, nil))
+	if other.State != "running" || other.StopRequested {
+		t.Fatalf("the second task was affected by stopping and restarting the first: %+v", other)
+	}
+	goalRequest(t, api, "POST", firstPath+"/discard", http.StatusOK, nil)
+	goalRequest(t, api, "POST", firstPath+"/restart", http.StatusConflict, nil)
+	if _, err := os.Stat(second.WorktreePath); err != nil {
+		t.Fatalf("discard removed the other worktree: %v", err)
+	}
+	goalRequest(t, api, "POST", secondPath+"/cancel", http.StatusOK, nil)
+	waitForTask(t, api, secondTask, func(info goal.Info) bool { return info.State == "review" })
+	goalRequest(t, api, "POST", secondPath+"/discard", http.StatusOK, nil)
+	assertOriginal(t, root, base)
+}
+
 func TestCodexSkillUsesWorktreeAndShowsReviewerResults(t *testing.T) {
 	root, _ := goalFixture(t)
 	const skill = "review-go-changes"

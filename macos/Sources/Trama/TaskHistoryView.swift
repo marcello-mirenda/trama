@@ -3,14 +3,19 @@ import SwiftUI
 struct TaskHistoryView: View {
     @ObservedObject var workspace: Workspace
     @Binding var selection: String?
-    let openGoal: () -> Void
+    let newGoal: () -> Void
+    let openGoal: (String) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             HStack {
                 Text("Project tasks").font(TramaTheme.emphasis)
+                let running = workspace.tasks.filter { $0.state == .running }.count
+                if running > 0 {
+                    Text("\(running) running").font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
+                }
                 Spacer()
-                Button(workspace.goal?.state.isOpen == true ? "Open task" : "New task", action: openGoal)
+                Button("New task", systemImage: "plus", action: newGoal)
                     .buttonStyle(TramaButtonStyle.primary)
                     .disabled(workspace.busy)
             }
@@ -31,7 +36,7 @@ struct TaskHistoryView: View {
                     .background(TramaTheme.sidebar)
 
                     if let task = workspace.tasks.first(where: { $0.id == selection }) {
-                        TaskDetailPane(workspace: workspace, task: task, openGoal: openGoal).id(task.id)
+                        TaskDetailPane(workspace: workspace, task: task, openGoal: { openGoal(task.id) }).id(task.id)
                             .frame(minWidth: 280, maxWidth: .infinity)
                     } else {
                         ContentUnavailableView("Select a task", systemImage: "list.bullet.rectangle")
@@ -57,7 +62,8 @@ struct TaskRow: View {
                 .font(TramaTheme.font)
                 .foregroundStyle(TramaTheme.muted)
             HStack(spacing: 8) {
-                Label(task.state.label, systemImage: task.state.icon)
+                Label(task.statusLabel, systemImage: task.statusIcon)
+                    .foregroundStyle(task.state == .running ? TramaTheme.accent : task.outcome == "failed" ? TramaTheme.failure : TramaTheme.muted)
                 if let verification = task.verification {
                     Label(task.revision == verification.revision ? verification.status.label : "Tests for a previous diff", systemImage: "testtube.2")
                 }
@@ -89,9 +95,32 @@ private struct TaskDetailPane: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if task.state.isOpen {
-                    Button(task.state == .running ? "View activity" : "Open review", systemImage: task.state.icon, action: openGoal)
-                        .buttonStyle(TramaButtonStyle.secondary)
-                        .disabled(workspace.busy)
+                    HStack {
+                        Button(task.state == .running ? "View activity" : "Open review", systemImage: task.statusIcon, action: openGoal)
+                            .buttonStyle(TramaButtonStyle.primary)
+                            .disabled(workspace.busy)
+                        if task.state == .running {
+                            Button(task.stopRequested == true ? "Stopping…" : "Stop", systemImage: "stop.circle", role: .destructive) {
+                                workspace.cancelGoal(task.id)
+                            }
+                            .disabled(workspace.busy || task.stopRequested == true)
+                        } else {
+                            Button("Restart", systemImage: "arrow.clockwise") { workspace.restartGoal(task.id) }
+                                .buttonStyle(TramaButtonStyle.secondary)
+                                .disabled(workspace.busy)
+                        }
+                    }
+                }
+                if current.state == .review || current.state == .queued {
+                    let overlapping = workspace.overlappingFiles(for: current)
+                    if !overlapping.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Label("Files changed in other proposals", systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(TramaTheme.warning)
+                            Text(overlapping.joined(separator: "\n")).font(TramaTheme.font).textSelection(.enabled)
+                        }
+                        .projectCard()
+                    }
                 }
                 TaskDetails(task: current)
                 if current.activity?.isEmpty == false {
@@ -109,7 +138,7 @@ private struct TaskDetailPane: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .task(id: task.updatedAt) {
-            guard !task.state.isOpen else { return }
+            guard task.state != .running else { return }
             error = nil
             do {
                 let result = try await workspace.fetchTask(projectID: task.projectId, taskID: task.id)
@@ -128,13 +157,22 @@ struct TaskDetails: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
-                Label(task.state.label, systemImage: task.state.icon)
+                Label(task.statusLabel, systemImage: task.statusIcon)
                 Text(task.date, format: .dateTime.day().month(.abbreviated).year().hour().minute())
                 Label(task.branch, systemImage: "arrow.triangle.branch")
                 Text(task.agentName)
             }
             .font(TramaTheme.font)
             .foregroundStyle(TramaTheme.muted)
+
+            if let path = task.worktreePath, task.state.isOpen {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("Worktree · \(task.baseCommit.prefix(8))", systemImage: "folder")
+                        .foregroundStyle(TramaTheme.muted)
+                    Text(path).textSelection(.enabled)
+                }
+                .font(TramaTheme.font)
+            }
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("Objective").font(TramaTheme.emphasis)

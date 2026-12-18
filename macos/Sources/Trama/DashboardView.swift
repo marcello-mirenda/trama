@@ -11,7 +11,7 @@ struct DashboardView: View {
     let regenerateAnalysis: () -> Void
     let openLocalChanges: () -> Void
 
-    private var active: GoalInfo? { tasks.first { $0.state.isOpen } }
+    private var active: [GoalInfo] { tasks.filter { $0.state.isOpen } }
 
     var body: some View {
         ScrollView {
@@ -22,12 +22,12 @@ struct DashboardView: View {
                         .font(TramaTheme.font)
                         .foregroundStyle(TramaTheme.warning)
                 }
-                if let active {
+                ForEach(active) { active in
                     Button { openTask(active.id) } label: {
                         HStack(spacing: 12) {
-                            Image(systemName: "doc.text.magnifyingglass").foregroundStyle(TramaTheme.accent)
+                            Image(systemName: active.statusIcon).foregroundStyle(TramaTheme.accent)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Task \(active.state.label.lowercased())").font(TramaTheme.emphasis).foregroundStyle(TramaTheme.muted)
+                                Text("Task \(active.statusLabel.lowercased())").font(TramaTheme.emphasis).foregroundStyle(TramaTheme.muted)
                                 Text(active.prompt).font(TramaTheme.emphasis).lineLimit(2)
                             }
                             Spacer(minLength: 8)
@@ -77,7 +77,7 @@ struct DashboardView: View {
                         .help(project.root)
                 }
                 Spacer(minLength: 6)
-                Button(active == nil ? "New task" : "Open task", systemImage: active == nil ? "plus" : "arrow.up.right", action: goalAction)
+                Button("New task", systemImage: "plus", action: goalAction)
                     .buttonStyle(TramaButtonStyle.primary)
                     .fixedSize()
                     .disabled(busy)

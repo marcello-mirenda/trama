@@ -44,10 +44,9 @@ func TestGoalSavesOnlyTheReviewedTreeAndMergesExplicitly(t *testing.T) {
 	if g.State != "review" || g.BaseCommit != base || g.Branch != "main" || g.Outcome != "completed" {
 		t.Fatalf("unexpected goal: %+v", g)
 	}
-	goalRequest(t, api, "POST", "/v1/goals", http.StatusConflict, start)
-	active := responseAs[projectResponse](t, goalRequest(t, api, "GET", "/v1/projects/"+project.ID, http.StatusOK, nil)).ActiveGoal
-	if active == nil || active.ID != g.ID {
-		t.Fatalf("project did not expose its proposal: %+v", active)
+	tasks := responseAs[projectResponse](t, goalRequest(t, api, "GET", "/v1/projects/"+project.ID, http.StatusOK, nil)).Tasks
+	if len(tasks) != 1 || tasks[0].ID != g.ID || tasks[0].State != "review" {
+		t.Fatalf("project did not expose its proposal: %+v", tasks)
 	}
 	assertOriginal(t, root, base)
 	goalRequest(t, api, "POST", path+"/accept", http.StatusConflict, map[string]string{"revision": "unreviewed"})
@@ -130,7 +129,13 @@ func TestDemoGoalDiscardRemovesOnlyItsWorktree(t *testing.T) {
 	before := fixtureGit(t, root, "worktree", "list", "--porcelain")
 	g := responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", http.StatusCreated, start))
 	linkedProject := responseAs[projectResponse](t, goalRequest(t, api, "POST", "/v1/projects/open", http.StatusOK, map[string]string{"path": linked}))
-	goalRequest(t, api, "POST", "/v1/goals", http.StatusConflict, map[string]string{"projectId": linkedProject.ID, "prompt": "concurrent task"})
+	other := responseAs[goal.Info](t, goalRequest(t, api, "POST", "/v1/goals", http.StatusCreated, map[string]string{"projectId": linkedProject.ID, "prompt": "concurrent task"}))
+	if other.WorktreePath == g.WorktreePath || other.Branch != "linked-branch" {
+		t.Fatalf("linked project did not get its own worktree: %+v", other)
+	}
+	if len(g.Files) != 1 || len(other.Files) != 1 || g.Files[0].Path != other.Files[0].Path {
+		t.Fatal("affected paths should be available to compare proposals before loading their diffs")
+	}
 	path := "/v1/goals/" + g.ID
 	diff := responseAs[repository.Proposal](t, goalRequest(t, api, "GET", path+"/diff", http.StatusOK, nil))
 	if len(diff.Files) != 1 || diff.Files[0].Path != "trama-proposal.md" || !strings.Contains(diff.Files[0].Patch, "+test discard") {
@@ -144,8 +149,17 @@ func TestDemoGoalDiscardRemovesOnlyItsWorktree(t *testing.T) {
 		t.Fatalf("the proposed file appeared in the original worktree: %v", err)
 	}
 	discard := responseAs[goal.Info](t, goalRequest(t, api, "POST", path+"/discard", http.StatusOK, nil))
-	if discard.State != "discarded" || fixtureGit(t, root, "worktree", "list", "--porcelain") != before {
-		t.Fatalf("discard did not remove the private worktree: %+v", discard)
+	if discard.State != "discarded" || fixtureGit(t, root, "worktree", "list", "--porcelain") == before {
+		t.Fatalf("discard did not retain the other worktree: %+v", discard)
+	}
+	if _, err := os.Stat(g.WorktreePath); !os.IsNotExist(err) {
+		t.Fatalf("discard did not remove the selected worktree: %v", err)
+	}
+	otherPath := "/v1/goals/" + other.ID
+	goalRequest(t, api, "GET", otherPath+"/diff", http.StatusOK, nil)
+	goalRequest(t, api, "POST", otherPath+"/discard", http.StatusOK, nil)
+	if fixtureGit(t, root, "worktree", "list", "--porcelain") != before {
+		t.Fatal("discard left a temporary worktree")
 	}
 	goalRequest(t, api, "GET", path+"/diff", http.StatusConflict, nil)
 	assertOriginal(t, root, base)

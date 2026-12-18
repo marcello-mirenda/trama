@@ -42,6 +42,7 @@ struct GoalInfo: Decodable, Identifiable {
     let clarifications: [Clarification]?
     let branch: String
     let baseCommit: String
+    let worktreePath: String?
     let state: State
     let outcome: String
     let summary: String
@@ -60,6 +61,19 @@ struct GoalInfo: Decodable, Identifiable {
     let activity: [GoalActivity]?
     let liveActivity: String?
     let stopRequested: Bool?
+
+    var statusLabel: String {
+        if state == .running && stopRequested == true { return "Stopping" }
+        if state == .review && outcome == "interrupted" { return "Stopped" }
+        if state == .review && outcome == "failed" { return "Failed" }
+        return state.label
+    }
+
+    var statusIcon: String {
+        if state == .review && outcome == "interrupted" { return "pause.circle" }
+        if state == .review && outcome == "failed" { return "exclamationmark.circle" }
+        return state.icon
+    }
 
     var date: Date { Date(timeIntervalSince1970: Double(createdAt) / 1000) }
     var agentName: String {
