@@ -1,32 +1,53 @@
 # <img src="docs/trama-icon.png" width="36" height="36" alt=""> Trama
 
-Trama is a native macOS app for assigning development, analysis, review, and planning tasks to Codex or Claude Code. Each task keeps its objective, brainstorm answers, agent activity, review feedback, and results together.
+Trama is a native macOS workspace for orchestrating software development with Codex and Claude Code. Investigate a problem, turn the findings into a plan, run independent tasks in parallel, and review the results before integrating them into Git. Objectives, agent activity, documents, feedback and verification results stay with the project.
 
-## A task in Trama
+## From analysis to implementation
 
-> Preserve the previous configuration if a reload fails and add a regression test.
+| Task type | Deliverable |
+| --- | --- |
+| **Analysis** | An evidence-based Markdown report, archived in the project's **Documents** library on approval. |
+| **Planning** | An implementation plan with actionable tasks and prerequisites. |
+| **Development** | A reviewed Git proposal with code changes, tests and a local preview. |
+| **Review** | Findings with severity and file references, convertible into development tasks. |
 
-1. **Define the task.** Open a Git project with a clean working tree, choose **Development** and an agent in **New task**. Enable **Brainstorm** to let the agent ask up to five questions before it starts. The answers give the agent context for the work in its own Git worktree.
-2. **Review and try the changes.** Follow **Activity**, inspect **Diff**, and run **Tests** for the current revision. Use **Preview** to launch a supported macOS build in a separate instance or open a compatible web build on a local address. [Supported preview recipes](docs/using-trama.md#start-and-review-a-task)
-3. **Iterate or integrate.** Choose **Request changes** to continue with the same agent in the same worktree. When the proposal is ready, use **Accept to branch**, then merge it in Trama or open a pull request. You can also discard the proposal.
+1. **Investigate.** Create an Analysis task and approve its report. Open the document in **Documents** and choose **Create planning task**.
+2. **Plan.** Review the proposed work, then choose **Create all tasks**. The resulting drafts keep their source report, task type and prerequisites.
+3. **Execute.** In **Tasks → Planned**, configure individual agents or choose **Start ready** to launch unblocked tasks. A development prerequisite must be merged before its dependent task can start. Report prerequisites must be approved.
+4. **Review.** Approve implementation proposals and reports. Turn an actionable review finding into a new Development task with one click.
 
-Choose **Analysis**, **Review**, or **Planning** to produce a report, findings, or a plan. Approved Markdown results appear in **Documents**. Convert findings or entire plans into persistent follow-up tasks with prerequisites, and start ready tasks from **Tasks**. [Task types](docs/using-trama.md#analysis-review-and-planning-tasks)
+The planned tasks and approved documents are saved with the project and restored when you reopen Trama. [Task types and workflow](docs/using-trama.md#analysis-review-and-planning-tasks)
 
-Use the **Skills** sidebar to create, edit, or delete project skills for Codex and Claude Code. The **Review Go Changes** skill asks two Codex subagents to check correctness and test coverage in parallel. [Skills and subagents](docs/skills.md)
+## Development and review
 
-Switch the app and editor between **Light** and **Black** under **View → Theme**. Trama remembers your choice.
+Open a Git project with a clean working tree and choose an agent in **New task**. Every running task uses its own Git worktree. Enable **Brainstorm** to clarify the objective, select a project skill and configure the primary and subagent models.
+
+- Follow **Activity**, inspect **Diff**, and annotate individual lines or blocks in **Comments**.
+- Run the project's verification profile in **Tests**. Use **Preview** to try a supported macOS or web build. [Supported preview recipes](docs/using-trama.md#start-and-review-a-task)
+- Use **Request changes** to iterate with the same agent in the same worktree. When ready, choose **Accept to branch**, then merge the proposal or create a pull request.
+- Manage Codex and Claude Code project skills in **Skills**. The Review Go Changes skill delegates correctness and test coverage to two independent Codex subagents. [Skills and subagents](docs/skills.md)
+
+Choose **Light** or **Black** under **View → Theme**. Trama remembers your choice.
 
 ## Screenshots
 
-The screenshots show **Config Lab**, a demo Git project with a small Go configuration loader and a web status page.
+The screenshots show **Config Lab**, a demo Git project with a Go configuration loader and a web status page. The example workflow investigates failed reloads, plans a fix and regression tests, then reviews the implementation.
 
-| Overview | Tasks |
+| Project overview | Documents |
 | --- | --- |
-| [![Config Lab overview with project analysis and a task in review](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Project task history with the current proposal and earlier tasks](docs/screenshots/tasks.png)](docs/screenshots/tasks.png) |
+| [![Config Lab overview with local commands, verification checks and an active development task](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Project document library showing an approved configuration reload analysis](docs/screenshots/documents.png)](docs/screenshots/documents.png) |
 
-| Skills | Repository |
+| Planning | Planned tasks |
 | --- | --- |
-| [![Codex and Claude Code skills with Review Go Changes open in the editor](docs/screenshots/skills.png)](docs/screenshots/skills.png) | [![Task branches with the deployment checklist branch and its diff selected](docs/screenshots/repository.png)](docs/screenshots/repository.png) |
+| [![Approved implementation plan with a Create all tasks action and explicit prerequisites](docs/screenshots/planning-result.png)](docs/screenshots/planning-result.png) | [![Planned task list with a blocked review, its prerequisite and a Start ready action](docs/screenshots/planned-tasks.png)](docs/screenshots/planned-tasks.png) |
+
+| Analysis review | Review findings |
+| --- | --- |
+| [![Analysis report ready for approval](docs/screenshots/analysis-result.png)](docs/screenshots/analysis-result.png) | [![Approved review with severity, code reference and Create task action](docs/screenshots/review-finding.png)](docs/screenshots/review-finding.png) |
+
+| Task history | Analysis task setup |
+| --- | --- |
+| [![Linked project task history with filtered views and a development task in review](docs/screenshots/tasks.png)](docs/screenshots/tasks.png) | [![New task form with Analysis selected as the task type](docs/screenshots/new-task-analysis.png)](docs/screenshots/new-task-analysis.png) |
 
 <details>
 <summary>Task setup and review</summary>
@@ -43,14 +64,18 @@ The screenshots show **Config Lab**, a demo Git project with a small Go configur
 | --- | --- |
 | [![Review diff showing that a failed reload returns the current configuration](docs/screenshots/review-diff.png)](docs/screenshots/review-diff.png) | [![Tests tab showing a passing Go regression test for the reviewed revision](docs/screenshots/review-tests.png)](docs/screenshots/review-tests.png) |
 
-| Preview |
-| --- |
-| [![Preview tab with the Config Lab site ready to open in the browser](docs/screenshots/task-preview.png)](docs/screenshots/task-preview.png) |
+| Comments | Preview |
+| --- | --- |
+| [![Line-level draft feedback ready to send to the agent](docs/screenshots/review-comments.png)](docs/screenshots/review-comments.png) | [![Preview tab with the Config Lab site ready to open in the browser](docs/screenshots/task-preview.png)](docs/screenshots/task-preview.png) |
 
 </details>
 
 <details>
-<summary>Project files and local changes</summary>
+<summary>Skills, repository and project files</summary>
+
+| Skills | Repository |
+| --- | --- |
+| [![Codex and Claude Code skills with Review Go Changes open in the editor](docs/screenshots/skills.png)](docs/screenshots/skills.png) | [![Task branches with the deployment checklist branch and its diff selected](docs/screenshots/repository.png)](docs/screenshots/repository.png) |
 
 | Project Files | Local Changes |
 | --- | --- |
