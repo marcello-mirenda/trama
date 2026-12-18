@@ -42,6 +42,9 @@ func (s *Service) Preview(ctx context.Context, id, revision, command, address st
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if !g.info.Kind.IsDevelopment() {
+		return Info{}, ErrDevelopmentOnly
+	}
 	if err := g.checkRevision(ctx, revision); err != nil {
 		return Info{}, err
 	}

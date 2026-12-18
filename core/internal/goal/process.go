@@ -15,6 +15,13 @@ const taskRuntime = 15 * time.Minute
 
 const taskInstructions = "Work in this worktree. Leave the changes uncommitted for review and do not push. Write progress updates and the final summary in English. Summarize what changed, why the implementation works, and the tests you actually ran. For runnable projects, explain the exact setup and start commands, the local URL if applicable, and how to exercise the implemented feature. Document changed startup instructions in the project README. When implementing a local web server, make its loopback address or port configurable."
 
+func taskInstructionsFor(kind TaskKind) string {
+	if kind.IsDevelopment() {
+		return taskInstructions
+	}
+	return "Work in this worktree. Follow the task type and result artifact instructions. Preserve the project's tracked files and do not commit or push. Write progress updates and a brief final summary in English. Provide the full deliverable in the required result artifact."
+}
+
 type runnerFailure string
 
 func (failure runnerFailure) Error() string { return string(failure) }

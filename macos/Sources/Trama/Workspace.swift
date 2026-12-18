@@ -220,25 +220,94 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func brainstorm(prompt: String, agent: String, execution: ExecutionSettings?) async throws -> [String] {
+    func brainstorm(prompt: String, agent: String, execution: ExecutionSettings?, kind: TaskKind) async throws -> [String] {
         guard let project, let client = daemon?.client else { throw LocalError.unavailable }
-        return try await client.brainstorm(project: project.id, prompt: prompt, agent: agent, execution: execution)
+        return try await client.brainstorm(project: project.id, prompt: prompt, agent: agent, execution: execution, kind: kind)
     }
 
-    func startGoal(prompt: String, agent: String, skill: String?, execution: ExecutionSettings? = nil, clarifications: [Clarification] = []) {
+    func startGoal(prompt: String, agent: String, skill: String?, execution: ExecutionSettings? = nil, clarifications: [Clarification] = [], kind: TaskKind, sourceTaskID: String?, draftID: String? = nil) {
         guard !hasChanges, let project, let client = daemon?.client else { return }
         runGoal {
             let started: GoalInfo
             do {
                 started = try await client.startGoal(project: project.id, prompt: prompt, agent: agent, skill: skill,
                                                      execution: execution,
-                                                     clarifications: clarifications)
+                                                     clarifications: clarifications, kind: kind, sourceTaskID: sourceTaskID, draftID: draftID)
             } catch {
                 if let latest = try? await client.project(id: project.id) { self.updateProject(latest) }
                 throw error
             }
             self.setGoal(started)
             if started.state == .review { self.applyProposal(try await client.review(goal: started.id)) }
+        }
+    }
+
+    func createFollowUps(source: GoalInfo, items: [Int], completion: @escaping (String) -> Void) {
+        guard let project, project.id == source.projectId, let client = daemon?.client else { return }
+        run(reportError: { message in
+            if self.goal != nil { self.goalError = message } else { self.errorMessage = message }
+        }) {
+            let created = try await client.createFollowUps(project: project.id, task: source.id, items: items)
+            for task in created { self.updateTask(task) }
+            let target = items.count == 1 ? created.first(where: { $0.sourceItem == items[0] }) : created.first
+            if let target { completion(target.id) }
+        }
+    }
+
+    func savePlanned(id: String, prompt: String, agent: String, skill: String?, execution: ExecutionSettings?, completion: @escaping () -> Void) {
+        guard let project, let client = daemon?.client else { return }
+        runGoal {
+            let updated = try await client.savePlanned(project: project.id, task: id, prompt: prompt, agent: agent, skill: skill, execution: execution)
+            self.updateTask(updated)
+            completion()
+        }
+    }
+
+    func discardPlanned(_ task: GoalInfo) {
+        guard let client = daemon?.client else { return }
+        run {
+            self.updateTask(try await client.discardPlanned(project: task.projectId, task: task.id))
+        }
+    }
+
+    func restorePlanned(_ task: GoalInfo) {
+        guard let client = daemon?.client else { return }
+        run {
+            self.updateTask(try await client.restorePlanned(project: task.projectId, task: task.id))
+        }
+    }
+
+    func blockers(for task: GoalInfo) -> [String] {
+        (task.dependsOn ?? []).compactMap { id in
+            guard let dependency = tasks.first(where: { $0.id == id }) else { return "Unavailable prerequisite" }
+            return dependency.state == .accepted ? nil : "\(dependency.displayTitle) · \(dependency.statusLabel)"
+        }
+    }
+
+    var readyDrafts: [GoalInfo] {
+        tasks.filter { $0.state == .planned && blockers(for: $0).isEmpty }
+    }
+
+    func startReadyDrafts(completion: @escaping (String) -> Void) {
+        guard !hasChanges, let project, !project.dirty, let client = daemon?.client else { return }
+        let drafts = readyDrafts
+        guard !drafts.isEmpty else { return }
+        run {
+            var started: [GoalInfo] = []
+            var failures: [String] = []
+            for draft in drafts {
+                do {
+                    let task = try await client.startGoal(project: project.id, prompt: draft.prompt,
+                        agent: draft.agentId ?? "codex", skill: draft.skillId, execution: draft.execution,
+                        clarifications: [], kind: draft.taskKind, sourceTaskID: draft.sourceTaskId, draftID: draft.id)
+                    self.updateTask(task)
+                    started.append(task)
+                } catch {
+                    failures.append("\(draft.displayTitle): \(error.localizedDescription)")
+                }
+            }
+            if let first = started.first { completion(first.id) }
+            if !failures.isEmpty { throw LocalError.requestFailed(failures.joined(separator: "\n")) }
         }
     }
 
@@ -295,9 +364,11 @@ final class Workspace: ObservableObject {
 
     func acceptProposal(confirmFailedTests: Bool = false) {
         guard let goal, !goal.checksRunning, let proposal, !proposal.files.isEmpty, let client = daemon?.client else { return }
+        guard goal.isDevelopment || (proposal.result != nil && proposal.resultError == nil) else { return }
         runGoal {
             let accepted = try await client.accept(goal: goal.id, revision: proposal.revision, confirmFailedTests: confirmFailedTests)
             self.setGoal(accepted)
+            guard accepted.isDevelopment else { return }
             do {
                 self.updateProject(try await client.project(id: accepted.projectId))
             } catch {
@@ -597,6 +668,8 @@ final class Workspace: ObservableObject {
         current.revision = proposal.revision
         current.files = proposal.files.map { TaskFile(path: $0.path, status: $0.status) }
         current.localCommands = proposal.localCommands
+        current.result = proposal.result
+        current.resultError = proposal.resultError
         goal = current
         updateTask(current)
     }

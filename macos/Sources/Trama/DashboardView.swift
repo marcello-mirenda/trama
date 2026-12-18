@@ -48,7 +48,7 @@ struct DashboardView: View {
                         HStack(spacing: 12) {
                             Image(systemName: active.statusIcon).foregroundStyle(TramaTheme.accent)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Task \(active.statusLabel.lowercased())").font(TramaTheme.emphasis).foregroundStyle(TramaTheme.muted)
+                                Text("\(active.taskKind.label) · \(active.statusLabel)").font(TramaTheme.emphasis).foregroundStyle(TramaTheme.muted)
                                 Text(active.prompt).font(TramaTheme.emphasis).lineLimit(2)
                             }
                             Spacer(minLength: 8)
@@ -230,8 +230,9 @@ struct LocalCommandDetails: View {
     }
 }
 
-private struct MarkdownReport: View {
+struct MarkdownReport: View {
     let markdown: String
+    var showsTitle = false
 
     var body: some View {
         let rows = lines
@@ -239,7 +240,9 @@ private struct MarkdownReport: View {
             ForEach(rows.indices, id: \.self) { index in
                 let raw = rows[index]
                 let line = raw.trimmingCharacters(in: .whitespaces)
-                if line.hasPrefix("## ") {
+                if line.hasPrefix("# ") && showsTitle {
+                    Text(line.dropFirst(2)).font(.title2).accessibilityAddTraits(.isHeader)
+                } else if line.hasPrefix("## ") {
                     if index != 0 { TramaDivider().padding(.vertical, 4) }
                     Text(line.dropFirst(3)).font(TramaTheme.emphasis).accessibilityAddTraits(.isHeader)
                 } else if line.hasPrefix("### ") {
@@ -263,7 +266,7 @@ private struct MarkdownReport: View {
             .map(String.init)
             .filter {
                 let line = $0.trimmingCharacters(in: .whitespaces)
-                return !line.isEmpty && !line.hasPrefix("# ")
+                return !line.isEmpty && (showsTitle || !line.hasPrefix("# "))
             }
     }
 

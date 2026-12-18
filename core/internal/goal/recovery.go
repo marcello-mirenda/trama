@@ -59,7 +59,7 @@ func (s *Service) restoreTask(ctx context.Context, project *repository.Project, 
 	}
 	// A crash can happen after the proposal ref was saved but before the task
 	// archive or worktree cleanup was updated.
-	if proposal, err := project.ProposalStatus(ctx, info.ID); err == nil &&
+	if proposal, err := project.ProposalStatus(ctx, info.ID); info.Kind.IsDevelopment() && err == nil &&
 		proposal.BaseCommit == info.BaseCommit && proposal.Target == info.Branch && info.State != discarded {
 		g.info.ApplyProposal(proposal)
 	}
@@ -103,7 +103,15 @@ func (s *Service) restoreTask(ctx context.Context, project *repository.Project, 
 	if closed {
 		// For accepted proposals only remove the checkout if it still contains
 		// the saved revision. Any external edits remain available on disk.
-		if g.info.State != discarded {
+		if g.info.State == accepted && !g.info.Kind.IsDevelopment() {
+			tree, err := worktree.Tree(ctx, g.info.resultArtifacts()...)
+			if err != nil || tree != g.info.Revision {
+				g.info.Warning = "The result is archived. The worktree contains additional or inaccessible changes and was kept."
+				worktree.Release()
+				g.worktree = nil
+				return g
+			}
+		} else if g.info.State != discarded {
 			proposal, diffErr := project.ProposalDiff(ctx, info.ID)
 			tree, treeErr := worktree.Tree(ctx)
 			if diffErr != nil || treeErr != nil || tree != proposal.Revision {
@@ -149,14 +157,19 @@ func (s *Service) restoreTask(ctx context.Context, project *repository.Project, 
 // Capture the latest diff independently of opening the review window. If a
 // large or otherwise unreadable diff cannot be saved, keep the affected paths.
 func (g *execution) captureReview(ctx context.Context) error {
-	proposal, err := g.worktree.Review(ctx)
+	proposal, err := g.worktree.Review(ctx, g.info.resultArtifacts()...)
 	if err == nil {
 		g.info.SavedDiff = &proposal
 		g.info.setFiles(proposal)
 		g.detectLocalCommands(ctx, proposal.Revision)
+		g.captureResult(ctx, proposal)
 		return nil
 	}
-	changes, changesErr := g.worktree.Changes(ctx)
+	if !g.info.Kind.IsDevelopment() {
+		g.info.Result = nil
+		g.info.ResultError = "The current result could not be reviewed. Refresh the diff or restart the task."
+	}
+	changes, changesErr := g.worktree.Changes(ctx, g.info.resultArtifacts()...)
 	if changesErr == nil {
 		g.info.setFiles(changes)
 		g.detectLocalCommands(ctx, changes.Revision)

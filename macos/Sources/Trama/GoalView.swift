@@ -2,9 +2,15 @@ import SwiftUI
 
 struct GoalView: View {
     @ObservedObject var workspace: Workspace
+    var draft: TaskDraft?
+    var openCreatedTask: (String) -> Void = { _ in }
     @Environment(\.dismiss) private var dismiss
     @State private var feedback = ""
     @State private var prompt = ""
+    @State private var kind: TaskKind = .development
+    @State private var sourceTaskID: String?
+    @State private var draftID: String?
+    @State private var draftTitle: String?
     @State private var confirmDiscard = false
     @State private var confirmFailedTests = false
     @State private var command = ""
@@ -27,6 +33,7 @@ struct GoalView: View {
     @State private var editingComment: ReviewComment?
 
     private enum Tab: String, CaseIterable {
+        case result = "Result"
         case summary = "Summary"
         case diff = "Diff"
         case comments = "Comments"
@@ -35,7 +42,7 @@ struct GoalView: View {
         case activity = "Activity"
     }
 
-    var body: some View {
+    private var taskContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
                 Text(workspace.goal?.state == .review ? "Task review" : "Task")
@@ -66,9 +73,16 @@ struct GoalView: View {
             }
         }
         .padding(22)
-        .frame(minWidth: 680, idealWidth: 760, minHeight: 440, idealHeight: 530)
+        .frame(minWidth: 680, idealWidth: 760, minHeight: 500, idealHeight: 600)
         .background(TramaTheme.canvas)
         .interactiveDismissDisabled(workspace.busy)
+    }
+
+    private var lifecycleContent: some View {
+        taskContent
+        .onAppear {
+            if let draft { prepareDraft(draft) }
+        }
         .task(id: workspace.goal?.id) {
             if workspace.goal == nil {
                 workspace.refreshGoalProject()
@@ -83,18 +97,27 @@ struct GoalView: View {
             if workspace.goal?.state == .running { feedback = "" }
             if workspace.goal?.state == .review && workspace.proposal == nil { workspace.refreshProposal() }
         }
+    }
+
+    private var optionsContent: some View {
+        lifecycleContent
         .onChange(of: availableSkills) {
-            if selectedSkill == nil { skillID = nil }
+            if !workspace.agents.isEmpty && selectedSkill == nil { skillID = nil }
         }
         .onChange(of: agentID) {
-            skillID = nil
+            if !workspace.agents.isEmpty && selectedSkill == nil { skillID = nil }
             brainstormError = nil
         }
         .onChange(of: brainstorm) { brainstormError = nil }
+        .onChange(of: kind) { brainstormError = nil }
+    }
+
+    private var observedContent: some View {
+        optionsContent
         .onChange(of: workspace.goal?.id, initial: true) {
             feedback = ""
-            tab = .summary
-            if workspace.goal == nil {
+            tab = workspace.goal?.isDevelopment == false ? .result : .summary
+            if workspace.goal == nil && draftID == nil {
                 skillID = nil
                 modelOverrides = [:]
             }
@@ -113,6 +136,10 @@ struct GoalView: View {
             if previewStart.isEmpty || previewStart == suggestedStart(previous) { previewStart = suggestedStart(current) }
             if previewAddress.isEmpty || previewAddress == previous?.runURL { previewAddress = current?.runURL ?? "" }
         }
+    }
+
+    var body: some View {
+        observedContent
         .sheet(isPresented: $showsLocalChanges) { LocalChangesView(workspace: workspace) }
         .sheet(isPresented: $showsVerificationProfile) {
             VerificationProfileEditor(profile: workspace.project?.verificationProfile,
@@ -150,6 +177,18 @@ struct GoalView: View {
 
     private var form: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let draftTitle { Text(draftTitle).font(TramaTheme.emphasis) }
+            Picker("Task type", selection: $kind) {
+                ForEach(TaskKind.allCases) { type in
+                    Label(type.label, systemImage: type.icon).tag(type)
+                }
+            }
+            .disabled(workspace.busy || draftID != nil)
+            Text(kind.description).foregroundStyle(TramaTheme.muted)
+            if let sourceTaskID {
+                Label("Follow-up to task \(sourceTaskID.prefix(8))", systemImage: "arrow.turn.down.right")
+                    .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
+            }
             if workspace.agents.isEmpty && workspace.goalError == nil {
                 ProgressView("Finding agents…").controlSize(.small)
             } else if !workspace.agents.isEmpty {
@@ -191,6 +230,7 @@ struct GoalView: View {
                 .font(TramaTheme.emphasis)
             TextEditor(text: $prompt)
                 .font(TramaTheme.font)
+                .frame(minHeight: 100)
                 .scrollContentBackground(.hidden)
                 .padding(8)
                 .background(TramaTheme.editor, in: RoundedRectangle(cornerRadius: 8))
@@ -225,6 +265,10 @@ struct GoalView: View {
                 Text("Create the first commit in Local Changes before starting a task.")
                     .foregroundStyle(TramaTheme.warning)
             }
+            if !draftBlockers.isEmpty {
+                Label("Waiting for: \(draftBlockers.joined(separator: ", "))", systemImage: "link")
+                    .foregroundStyle(TramaTheme.warning)
+            }
             if prompt.utf8.count > 4096 {
                 Text("The objective must fit in 4,096 bytes.")
                     .foregroundStyle(TramaTheme.muted)
@@ -234,13 +278,21 @@ struct GoalView: View {
                     .buttonStyle(TramaButtonStyle.secondary)
                     .disabled(workspace.busy)
                 Spacer()
+                if let draftID {
+                    Button("Save draft") {
+                        workspace.savePlanned(id: draftID, prompt: prompt, agent: agentID, skill: selectedSkill?.id, execution: execution) { dismiss() }
+                    }
+                    .buttonStyle(TramaButtonStyle.secondary)
+                    .disabled(workspace.busy || !validObjective)
+                }
                 Button(brainstorm ? "Generate questions" : "Start task") {
                     if brainstorm {
                         brainstormError = nil
                         if let execution { modelOverrides[agentID] = execution }
                         preparingBrainstorm = true
                     } else {
-                        workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id, execution: execution)
+                        workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id, execution: execution,
+                                            kind: kind, sourceTaskID: sourceTaskID, draftID: draftID)
                     }
                 }
                 .buttonStyle(TramaButtonStyle.primary)
@@ -252,6 +304,7 @@ struct GoalView: View {
     private var brainstormForm: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Brainstorm").font(TramaTheme.emphasis)
+            Label(kind.label, systemImage: kind.icon).foregroundStyle(TramaTheme.muted)
             Text(prompt).lineLimit(3).textSelection(.enabled).foregroundStyle(TramaTheme.muted)
             if let questions = brainstormQuestions {
                 if questions.isEmpty {
@@ -301,7 +354,7 @@ struct GoalView: View {
                             return Clarification(question: question, answer: answer)
                         }
                         workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id,
-                                            execution: execution, clarifications: context)
+                                            execution: execution, clarifications: context, kind: kind, sourceTaskID: sourceTaskID, draftID: draftID)
                     }
                     .buttonStyle(TramaButtonStyle.primary)
                     .disabled(!canStartGoal || brainstormAnswers.values.contains { $0.utf8.count > Clarification.maxAnswerBytes })
@@ -313,7 +366,7 @@ struct GoalView: View {
 
     private func loadBrainstormQuestions() async {
         do {
-            let questions = try await workspace.brainstorm(prompt: prompt, agent: agentID, execution: execution)
+            let questions = try await workspace.brainstorm(prompt: prompt, agent: agentID, execution: execution, kind: kind)
             guard !Task.isCancelled else { return }
             brainstormQuestions = questions
         } catch {
@@ -330,15 +383,38 @@ struct GoalView: View {
         brainstormError = nil
     }
 
+    private func prepareDraft(_ draft: TaskDraft) {
+        draftID = draft.id
+        draftTitle = draft.title
+        kind = draft.kind
+        prompt = draft.prompt
+        sourceTaskID = draft.sourceTaskID
+        agentID = draft.agentID ?? "codex"
+        skillID = draft.skillID
+        if let execution = draft.execution { modelOverrides[agentID] = execution }
+        brainstorm = false
+        resetBrainstorm()
+    }
+
     private var canStartGoal: Bool {
         !workspace.busy && !workspace.hasChanges && workspace.project?.dirty != true &&
         workspace.project?.commits?.isEmpty != true &&
-        selectedAgent?.available == true && prompt.utf8.count <= 4096 &&
-        !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        selectedAgent?.available == true && validObjective && draftBlockers.isEmpty
+    }
+
+    private var validObjective: Bool {
+        prompt.utf8.count <= 4096 && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var draftBlockers: [String] {
+        guard let draftID, let task = workspace.tasks.first(where: { $0.id == draftID }) else { return [] }
+        return workspace.blockers(for: task)
     }
 
     private var selectedAgent: AgentOption? { workspace.agents.first { $0.id == agentID } }
-    private var availableSkills: [SkillOption] { selectedAgent?.skills ?? [] }
+    private var availableSkills: [SkillOption] {
+        (selectedAgent?.skills ?? []).filter { kind == .development || agentID != "codex" || $0.id != "review-go-changes" }
+    }
     private var selectedSkill: SkillOption? { availableSkills.first { $0.id == skillID } }
     private var execution: ExecutionSettings? {
         guard agentID == "codex" || agentID == "claude" else { return nil }
@@ -347,6 +423,10 @@ struct GoalView: View {
 
     private var agentHelp: String {
         if let message = selectedAgent?.message { return message }
+        if kind != .development {
+            return agentID == "demo" ? "The demo agent produces a sample result for this task type."
+                : "The agent inspects a private Git worktree. Approved results are saved in the project’s task history."
+        }
         if agentID == "demo" { return "The demo agent writes the objective to a Markdown file in the temporary worktree." }
         let name = selectedAgent?.name ?? "The agent"
         return "\(name) uses your CLI session and works in a temporary Git worktree. You can review its changes before accepting them."
@@ -356,6 +436,7 @@ struct GoalView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text(goal.prompt).font(TramaTheme.emphasis).lineLimit(4).textSelection(.enabled)
             HStack(spacing: 12) {
+                Label(goal.taskKind.label, systemImage: goal.taskKind.icon)
                 Label("\(goal.agentName) · \(goal.branch)", systemImage: "arrow.triangle.branch")
                 if let skill = goal.skillName { Label(skill, systemImage: "sparkles") }
                 if let model = goal.activity?.last(where: { $0.kind == "status" && $0.model != nil })?.model {
@@ -390,7 +471,7 @@ struct GoalView: View {
                     .help(overlapping.joined(separator: "\n"))
             }
             Picker("Review section", selection: $tab) {
-                ForEach(Tab.allCases.filter { $0 != .activity || goal.activity?.isEmpty == false }, id: \.self) {
+                ForEach(reviewTabs(goal), id: \.self) {
                     Text($0.rawValue).tag($0)
                 }
             }
@@ -398,12 +479,18 @@ struct GoalView: View {
             .labelsHidden()
             Group {
                 switch tab {
+                case .result:
+                    if workspace.proposal == nil && workspace.busy {
+                        ProgressView("Loading result…")
+                    } else {
+                        ScrollView { TaskResultView(task: goal) }
+                    }
                 case .summary:
                     ScrollView { TaskDetails(task: goal) }
                 case .diff:
                     if let proposal = workspace.proposal {
                         if proposal.files.isEmpty {
-                            ContentUnavailableView("No changes to merge", systemImage: "doc")
+                            ContentUnavailableView(goal.isDevelopment ? "No changes to merge" : "No result artifact", systemImage: "doc")
                         } else {
                             DiffFilesView(files: proposal.files, review: DiffReviewActions(
                                 drafts: workspace.reviewDrafts.filter { $0.revision == proposal.revision },
@@ -440,7 +527,7 @@ struct GoalView: View {
             reviewFeedback
 
             HStack {
-                Button("Refresh diff", systemImage: "arrow.clockwise") { workspace.refreshProposal() }
+                Button(goal.isDevelopment ? "Refresh diff" : "Refresh result", systemImage: "arrow.clockwise") { workspace.refreshProposal() }
                     .buttonStyle(TramaButtonStyle.secondary)
                     .disabled(workspace.busy)
                 Button(goal.outcome == "interrupted" ? "Resume" : "Restart", systemImage: "arrow.clockwise") { workspace.restartGoal(goal.id) }
@@ -450,7 +537,7 @@ struct GoalView: View {
                 Spacer()
                 Button("Discard proposal", role: .destructive) { confirmDiscard = true }
                     .disabled(workspace.busy || goal.checksRunning)
-                Button("Accept to branch") {
+                Button(goal.isDevelopment ? "Accept to branch" : "Approve result") {
                     if goal.hasFailedChecks(revision: workspace.proposal?.revision) {
                         confirmFailedTests = true
                     } else {
@@ -458,9 +545,21 @@ struct GoalView: View {
                     }
                 }
                     .buttonStyle(TramaButtonStyle.primary)
-                    .disabled(workspace.busy || goal.checksRunning || workspace.proposal?.files.isEmpty != false)
+                    .disabled(workspace.busy || goal.checksRunning || !canAccept(goal))
             }
         }
+    }
+
+    private func reviewTabs(_ goal: GoalInfo) -> [Tab] {
+        let sections: [Tab] = goal.isDevelopment ? [.summary, .diff, .comments, .preview, .tests, .activity]
+            : [.result, .summary, .diff, .comments, .activity]
+        return sections.filter { $0 != .activity || goal.activity?.isEmpty == false }
+    }
+
+    private func canAccept(_ goal: GoalInfo) -> Bool {
+        guard let proposal = workspace.proposal else { return false }
+        if goal.isDevelopment { return !proposal.files.isEmpty }
+        return proposal.result != nil && proposal.resultError == nil
     }
 
     private var reviewFeedback: some View {
@@ -634,7 +733,17 @@ struct GoalView: View {
 
     private func result(_ goal: GoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 14) {
-            if goal.state == .queued, let branch = goal.proposalBranch {
+            if goal.state == .accepted && !goal.isDevelopment {
+                Label("Result approved", systemImage: "checkmark.circle")
+                    .font(TramaTheme.emphasis).foregroundStyle(TramaTheme.success)
+                ScrollView {
+                    TaskResultView(task: goal, followUps: workspace.tasks,
+                                   createFollowUps: { items in
+                                       workspace.createFollowUps(source: goal, items: items, completion: navigateToTask)
+                                   }, openTask: navigateToTask)
+                    .disabled(workspace.busy)
+                }
+            } else if goal.state == .queued, let branch = goal.proposalBranch {
                 Label("Branch ready to merge", systemImage: "arrow.triangle.branch").font(TramaTheme.emphasis)
                 Text("\(branch) → \(goal.branch)")
                     .font(TramaTheme.font).textSelection(.enabled)
@@ -658,6 +767,10 @@ struct GoalView: View {
             Spacer()
             Button("New task") {
                 prompt = ""
+                kind = .development
+                sourceTaskID = nil
+                draftID = nil
+                draftTitle = nil
                 brainstorm = false
                 resetBrainstorm()
                 workspace.newGoal()
@@ -665,5 +778,11 @@ struct GoalView: View {
             .buttonStyle(TramaButtonStyle.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func navigateToTask(_ id: String) {
+        workspace.newGoal()
+        openCreatedTask(id)
+        dismiss()
     }
 }

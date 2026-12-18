@@ -22,6 +22,7 @@ type claudeStream struct {
 type claudeToolActivity struct {
 	update     ActivityUpdate
 	background bool
+	command    string
 }
 
 type claudeEvent struct {
@@ -62,12 +63,13 @@ type claudePartial struct {
 }
 
 type claudeBlock struct {
-	Type      string `json:"type"`
-	Text      string `json:"text"`
-	Name      string `json:"name"`
-	ID        string `json:"id"`
-	ToolUseID string `json:"tool_use_id"`
-	IsError   bool   `json:"is_error"`
+	Type      string          `json:"type"`
+	Text      string          `json:"text"`
+	Name      string          `json:"name"`
+	ID        string          `json:"id"`
+	ToolUseID string          `json:"tool_use_id"`
+	IsError   bool            `json:"is_error"`
+	Content   json.RawMessage `json:"content"`
 	Input     struct {
 		Command      string `json:"command"`
 		FilePath     string `json:"file_path"`
@@ -230,7 +232,7 @@ func (stream *claudeStream) toolStarted(block claudeBlock, parent string, roots 
 	case "Glob", "Grep":
 		update.Detail = projectRelativePath(block.Input.Path, roots)
 	}
-	stream.tools[block.ID] = &claudeToolActivity{update: update}
+	stream.tools[block.ID] = &claudeToolActivity{update: update, command: block.Input.Command}
 	emit(update)
 }
 
@@ -311,9 +313,18 @@ func (stream *claudeStream) toolCompleted(block claudeBlock, raw json.RawMessage
 		return
 	}
 	if block.IsError {
+		if item.update.State != running {
+			return
+		}
+		item.update.Output = failureOutput(claudeFailureOutput(block.Content, raw))
+		if item.update.Kind == "command" || item.update.Kind == "check" {
+			item.update.Command = displayText(item.command, 8192)
+		}
+		item.command = ""
 		item.finish("failed", emit)
 		return
 	}
+	item.command = ""
 	if item.update.Kind == "subagent" {
 		var result struct {
 			Status        string `json:"status"`
@@ -326,6 +337,37 @@ func (stream *claudeStream) toolCompleted(block claudeBlock, raw json.RawMessage
 		}
 	}
 	item.finish("succeeded", emit)
+}
+
+func claudeFailureOutput(content, raw json.RawMessage) string {
+	var text string
+	if json.Unmarshal(content, &text) == nil && text != "" {
+		return text
+	}
+	var blocks []struct {
+		Type string `json:"type"`
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(content, &blocks) == nil {
+		var messages []string
+		for _, block := range blocks {
+			if block.Type == "text" && block.Text != "" {
+				messages = append(messages, block.Text)
+			}
+		}
+		if len(messages) > 0 {
+			return strings.Join(messages, "\n")
+		}
+	}
+	var result struct {
+		Stdout string `json:"stdout"`
+		Stderr string `json:"stderr"`
+	}
+	if json.Unmarshal(raw, &result) == nil {
+		return strings.TrimSpace(result.Stdout + "\n" + result.Stderr)
+	}
+	_ = json.Unmarshal(raw, &text)
+	return text
 }
 
 func (item *claudeToolActivity) reportModel(model string, emit func(ActivityUpdate)) {

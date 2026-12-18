@@ -18,6 +18,7 @@ var ErrCodexUnavailable = errors.New("Codex CLI unavailable")
 
 type CodexRunner struct {
 	Executable      string
+	kind            TaskKind
 	reviewGoChanges bool
 	execution       ExecutionSettings
 }
@@ -73,7 +74,7 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 	cmd := localCommand(ctx, runner.Executable, args...)
 	cmd.Dir = directory
 	cmd.Env = append(cmd.Environ(), "TMPDIR="+scratch)
-	instructions := taskInstructions
+	instructions := taskInstructionsFor(runner.kind)
 	if runner.reviewGoChanges {
 		skillPath, err := filepath.EvalSymlinks(filepath.Join(directory, reviewGoSkillPath))
 		if err != nil {
@@ -86,6 +87,9 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 	message, err := runCodexCommand(ctx, cancel, cmd, emit, "Codex encountered an error. Review the diff for changes made so far.")
 	if err == nil && message == "" {
 		message = "Codex finished. Review the diff and test results."
+		if !runner.kind.IsDevelopment() {
+			message = "Codex finished. Review the task result."
+		}
 	}
 	return message, err
 }
@@ -186,6 +190,7 @@ type codexStream struct {
 	failed       bool
 	spawns       map[string]*ActivityUpdate
 	subagents    map[string]*ActivityUpdate
+	commands     map[string]string
 	model        string
 }
 
@@ -215,8 +220,8 @@ type codexEvent struct {
 func readCodex(input io.Reader, directory string, emit func(ActivityUpdate)) (codexStream, error) {
 	canonical, _ := filepath.EvalSymlinks(directory)
 	roots := []string{directory, canonical}
-	var stream codexStream
-	err := readJSONLines(input, 256*1024, func(line []byte) {
+	stream := codexStream{commands: make(map[string]string)}
+	err := readJSONLines(input, 2<<20, func(line []byte) {
 		var event codexEvent
 		if json.Unmarshal(line, &event) == nil {
 			stream.consume(event, roots, emit)
@@ -249,6 +254,7 @@ func (stream *codexStream) consume(event codexEvent, roots []string, emit func(A
 		stream.diagnostic = event.Message
 	case "item.started":
 		if event.Item.Type == "command_execution" && event.Item.ID != "" {
+			stream.commands[event.Item.ID] = event.Item.Command
 			emit(event.commandActivity(running))
 		}
 	case "item.completed":
@@ -261,6 +267,10 @@ func (stream *codexStream) consume(event codexEvent, roots []string, emit func(A
 		case "file_change":
 			event.emitFileActivity(roots, emit)
 		case "command_execution":
+			if event.Item.Command == "" {
+				event.Item.Command = stream.commands[event.Item.ID]
+			}
+			delete(stream.commands, event.Item.ID)
 			state := "finished"
 			if event.Item.Status == "failed" || (event.Item.ExitCode != nil && *event.Item.ExitCode != 0) {
 				state = "failed"

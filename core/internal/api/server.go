@@ -51,6 +51,10 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("POST /v1/projects/{id}/skills", s.changeSkill)
 	mux.HandleFunc("DELETE /v1/projects/{id}/skills", s.changeSkill)
 	mux.HandleFunc("GET /v1/projects/{id}/tasks/{task}", s.task)
+	mux.HandleFunc("POST /v1/projects/{id}/tasks/{task}/follow-ups", s.createFollowUps)
+	mux.HandleFunc("PUT /v1/projects/{id}/tasks/{task}/draft", s.savePlanned)
+	mux.HandleFunc("DELETE /v1/projects/{id}/tasks/{task}/draft", s.discardPlanned)
+	mux.HandleFunc("POST /v1/projects/{id}/tasks/{task}/draft/restore", s.restorePlanned)
 	mux.HandleFunc("POST /v1/projects/{id}/brainstorm", s.brainstormGoal)
 	mux.HandleFunc("GET /v1/projects/{id}/commits/{commit}/diff", s.commitDiff)
 	mux.HandleFunc("GET /v1/projects/{id}/proposals/{proposal}/diff", s.branchDiff)
@@ -296,6 +300,18 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusConflict, "The file changed on disk. Copy your edits before reloading it.")
 	case errors.Is(err, goal.ErrInvalidPrompt):
 		problem(w, http.StatusBadRequest, "Enter an objective of up to 4,096 bytes.")
+	case errors.Is(err, goal.ErrInvalidTaskKind):
+		problem(w, http.StatusBadRequest, "Choose a supported task type.")
+	case errors.Is(err, goal.ErrInvalidSource):
+		problem(w, http.StatusConflict, "Choose an approved source task in this project.")
+	case errors.Is(err, goal.ErrInvalidPlanItem):
+		problem(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, goal.ErrTaskBlocked), errors.Is(err, goal.ErrNotPlanned):
+		problem(w, http.StatusConflict, err.Error())
+	case errors.Is(err, goal.ErrDevelopmentOnly):
+		problem(w, http.StatusConflict, err.Error())
+	case errors.Is(err, goal.ErrInvalidResult):
+		problem(w, http.StatusConflict, "Refresh and review a valid result before approving it.")
 	case errors.Is(err, goal.ErrInvalidClarifications):
 		problem(w, http.StatusBadRequest, "Submit up to five brainstorm answers of up to 4,096 bytes each.")
 	case errors.Is(err, goal.ErrBrainstormFailed):

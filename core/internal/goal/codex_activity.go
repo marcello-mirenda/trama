@@ -11,8 +11,21 @@ func (event codexEvent) commandActivity(state string) ActivityUpdate {
 	update := ActivityUpdate{Kind: kind, Message: label, State: state, ExitCode: event.Item.ExitCode, itemID: event.Item.ID}
 	if state == "failed" {
 		update.Detail = commandDiagnostic(event.Item.Output, event.Item.ExitCode)
+		update.Command = displayText(event.Item.Command, 8192)
+		update.Output = failureOutput(event.Item.Output)
 	}
 	return update
+}
+
+// Keep both ends of lengthy output, where the failing command and final error
+// are often reported, while bounding the size of the task archive.
+func failureOutput(output string) string {
+	const limit = 16 * 1024
+	text := []rune(displayText(output, len(output)))
+	if len(text) <= limit {
+		return string(text)
+	}
+	return string(text[:limit/2]) + "\n… output truncated …\n" + string(text[len(text)-limit/2:])
 }
 
 // Match simple invocations. Shell expressions can do more than their first executable suggests.

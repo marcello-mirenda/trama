@@ -223,6 +223,15 @@ func (p *Project) ProposalStatus(ctx context.Context, id string) (ProposalBranch
 	return proposal, err
 }
 
+func (p *Project) ContainsCommit(ctx context.Context, ancestor, descendant string) (bool, error) {
+	if !validOID(ancestor) || !validOID(descendant) {
+		return false, ErrUnknownCommit
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.isAncestor(ctx, ancestor, descendant)
+}
+
 func (p *Project) commitTree(ctx context.Context, tree string, args ...string) (string, error) {
 	for _, identity := range []string{"GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"} {
 		if _, err := git(ctx, p.root, "var", identity); err != nil {

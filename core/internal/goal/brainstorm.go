@@ -34,8 +34,12 @@ const brainstormInstructions = `Analyze the task objective below and ask the use
 
 const brainstormSchema = `{"type":"object","properties":{"questions":{"type":"array","items":{"type":"string"}}},"required":["questions"],"additionalProperties":false}`
 
-func Brainstorm(ctx context.Context, prompt, agentID string, model ModelSettings) ([]string, error) {
+func Brainstorm(ctx context.Context, prompt, agentID string, model ModelSettings, kind TaskKind) ([]string, error) {
 	prompt, err := validatePrompt(prompt)
+	if err != nil {
+		return nil, err
+	}
+	kind, err = normalizeKind(kind)
 	if err != nil {
 		return nil, err
 	}
@@ -50,7 +54,7 @@ func Brainstorm(ctx context.Context, prompt, agentID string, model ModelSettings
 	}
 	defer os.RemoveAll(directory)
 
-	input := brainstormInstructions + "\n\nObjective:\n" + prompt
+	input := brainstormInstructions + "\n\nTask type: " + string(kind) + "\nObjective:\n" + prompt
 	var output string
 	switch agentID {
 	case "codex":

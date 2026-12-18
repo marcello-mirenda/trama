@@ -20,6 +20,8 @@ The app starts `tramad` and sends a per-launch random token over a pipe. The dae
 | Open a repository | `POST /v1/projects/open` |
 | Create a Git project in an empty folder | `POST /v1/projects/create` |
 | Read a project snapshot | `GET /v1/projects/{id}` |
+| Materialize approved report items | `POST /v1/projects/{id}/tasks/{task}/follow-ups` |
+| Edit, discard, or restore a planned task | `PUT` or `DELETE /v1/projects/{id}/tasks/{task}/draft`, or `POST /v1/projects/{id}/tasks/{task}/draft/restore` |
 | Regenerate the project analysis | `POST /v1/projects/{id}/analysis` |
 | Read or save a project file | `GET` or `PUT /v1/projects/{id}/files?path=…` |
 | List available agents and project skill options | `GET /v1/agents?projectId=<id>` |
@@ -38,6 +40,8 @@ The app starts `tramad` and sends a per-launch random token over a pipe. The dae
 
 Project snapshots list tracked regular files and untracked regular files that Git does not ignore. A file `PUT` requires the version read from disk and returns `409` if the content changed. For project skill options, read the selected agent's `skills` list. Include its `skillId` in `POST /v1/goals` to select a skill explicitly. The task response and history carry that ID when a skill was selected in Trama.
 
+Task and brainstorm requests accept a `kind` of `development`, `analysis`, `review` or `planning`. Omitted kinds and older archives use `development`. A report task may be followed by a new task whose start request specifies the approved task's `sourceTaskId`.
+
 Project snapshots and task reviews include `localCommands` with detected setup, run, URL and test instructions. A task's commands are detected from its reviewed Git tree. A web preview runs in an exported copy of that revision, with a managed process and a loopback HTTP address. A preview request can also include a custom `command` and `url` for a foreground local server.
 
 ## Task lifecycle
@@ -47,6 +51,10 @@ The Go service supports concurrent tasks in a repository. Each task has its own 
 Open tasks use worktrees in Trama's project data folder. During shutdown, the service stops agent processes and previews and keeps their worktrees and archives. Opening a project validates each saved worktree registration and reconstructs its latest review, including comments and test results. Interrupted runs wait for an explicit restart. An exclusive file lock prevents a second daemon from attaching while a worktree is still in use. If a checkout is missing, its last saved diff and history remain available.
 
 Accepting a proposal reconstructs the reviewed tree and atomically creates a local branch and a Git ref to the exact commit. Merging is a separate operation. Tests compare the proposal branch with the reviewed tree, check that acceptance preserves `HEAD` and the checked-out files, and cover sequential proposals and merge conflicts. Verification results are tied to the tree that was tested. Any change to the diff invalidates that result. [Git update-ref](https://git-scm.com/docs/git-update-ref)
+
+For Analysis, Review and Planning, the agent writes a JSON artifact with Markdown and structured follow-up items to its private worktree. Trama validates the artifact from the reviewed Git tree and exposes it in the diff response and task detail. The accept endpoint requires the exact reviewed revision and archives the result before removing the worktree. Additional changes prevent approval. Report approval does not create a branch, and development verification and preview endpoints are unavailable for these tasks.
+
+Approved report archives are the source of truth for the project document library. Trama materializes their Markdown in the project's data directory under `Documents` and reconstructs a missing file from the saved result. Follow-up creation uses stable per-report item IDs, making retries idempotent. Planned tasks persist in the existing task archive with their source item, editable objective, agent configuration and prerequisite IDs. Starting a draft using `draftId` in the start request preserves its ID. Prerequisite development proposals must be merged and included in the exact starting commit; prerequisite document tasks must be approved. The plan can be prepared and persisted before any agent is started.
 
 Verification profiles are stored per project. The background runner executes an ordered snapshot of the saved commands in the reviewed worktree. It archives the latest result for each check and revision and checks the tree before and after each command. A changed tree interrupts the remaining checks and keeps the original revision on the recorded results. The task archive also records revisions for which automatic verification has been scheduled, preventing duplicate runs after reopening or a crash.
 

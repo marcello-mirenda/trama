@@ -64,6 +64,9 @@ func (s *Service) RunChecks(ctx context.Context, id, revision, checkID string) (
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if !g.info.Kind.IsDevelopment() {
+		return Info{}, ErrDevelopmentOnly
+	}
 	if err := g.checkRevision(ctx, revision); err != nil {
 		return Info{}, err
 	}
@@ -83,6 +86,9 @@ func (s *Service) RunChecks(ctx context.Context, id, revision, checkID string) (
 
 // Called with the execution locked when a new review revision is available.
 func (s *Service) automaticChecks(g *execution) {
+	if !g.info.Kind.IsDevelopment() {
+		return
+	}
 	revision := g.info.Revision
 	if revision == "" || g.info.SavedDiff == nil || g.info.SavedDiff.Revision != revision ||
 		g.info.ChecksRunning() || slices.Contains(g.info.AutomaticRevisions, revision) {

@@ -12,8 +12,8 @@ To start a project from scratch, choose **New Project** (⌘N) and select or cre
 
 ## Start and review a task
 
-1. Check out a branch with at least one commit and a clean working tree. Open **New task**, choose **Codex** or **Claude Code**, enter the change you want, and click **Start task**. Choose **Demo** to try the review workflow with a local demo task. [Codex setup](development.md#codex-setup) · [Claude Code setup](development.md#claude-code-setup)
-2. Follow messages, file changes, checks, and errors in **Activity**. Expand a command group to inspect the individual entries. Use **Stop** to interrupt the task and review the changes made so far. Use **Restart** to continue the objective in the same worktree, including the previous review feedback.
+1. Check out a branch with at least one commit and a clean working tree. Open **New task**, select **Development**, choose **Codex** or **Claude Code**, enter the change you want, and click **Start task**. Choose **Demo** to try the review workflow with a local demo task. [Codex setup](development.md#codex-setup) · [Claude Code setup](development.md#claude-code-setup)
+2. Follow messages, file changes, checks, and errors in **Activity**. Expand a command group to inspect the individual entries. For a failed command, open **Error details** to inspect the command and its output. These details are saved in the local task history. Use **Stop** to interrupt the task and review the changes made so far. Use **Restart** to continue the objective in the same worktree, including the previous review feedback.
 3. Inspect **Diff** and use **Tests** to run the project's verification profile or an individual check in the task checkout. You can also run a custom command. Results include status, duration and logs, and remain tied to the revision tested.
 4. In **Diff**, use the comment button next to a line or block to save a draft. In **Comments**, review, edit, or remove your drafts. Choose **Request changes** to send them with any general feedback and continue with the same agent in the same checkout. In the next review, mark each addressed comment as resolved. Review history keeps the feedback you sent. Run tests again after each revision.
 5. In **Preview**, choose **Prepare preview**, then **Launch app** or **Open in browser**. Trama detects the recipe from the reviewed revision and prepares it in a fresh copy of those files. For other web servers, enter a **Custom server command** and its local HTTP URL. Use **Stop preview** to shut down a running web preview. Only run trusted projects because the displayed command can execute project code.
@@ -28,6 +28,23 @@ Trama recognizes static HTML sites, Node.js build scripts (npm, pnpm, Yarn and B
 You can close the activity window while an agent works and choose **New task** to start another agent in a separate worktree of the same project. The **Tasks** page updates all running tasks. Select one to stop, restart, or open its review. Each task displays its worktree path and base commit. Trama highlights files shared by proposals in review or awaiting merge.
 
 When you quit Trama, open worktrees, review comments and test results are saved. The last project opens automatically the next time you launch the app. Choose **Open review** to return to a proposal, or **Resume** to continue an interrupted agent run. Tests for a changed diff are marked as previous results. If a worktree is missing, the task history includes the last saved diff when available.
+
+## Analysis, review and planning tasks
+
+Choose a task type in **New task** based on the expected outcome.
+
+| Type | Result |
+| --- | --- |
+| Development | Git proposal, verification and preview |
+| Analysis | Markdown report with evidence and conclusions |
+| Review | Report with findings, severity and file references |
+| Planning | Implementation plan with proposed follow-up tasks |
+
+Analysis, Review and Planning use the same agent, brainstorm and revision workflow. Read the report in **Result**, then use **Request changes** to refine it or **Approve result** to archive the reviewed document. Approved reports appear in **Documents**, where you can search them, open their Markdown files in Finder, export copies, and navigate to their source tasks. These task types preserve the base repository and do not create proposal branches.
+
+After approving an Analysis result, choose **Create planning task** to prepare a plan from the report. For a Review or Planning result, choose **Create task** beside a finding or proposed task. In a plan, **Create all tasks** prepares the complete set of follow-ups. Trama creates persistent planned tasks once per finding or plan item. Each task remains linked to its source and prerequisites.
+
+In **Tasks → Planned**, select a task and choose **Configure task** to edit the objective or select an agent, skill and models. **Save draft** keeps the changes for later, and **Start task** launches the agent. **Start ready** launches the currently unblocked drafts using their saved settings. A prerequisite Development task must be merged into the new task's base, and a prerequisite report must be approved. A blocked task displays its prerequisites and remains planned until it is ready. Drafts may be discarded and restored. Each agent receives its source report as context.
 
 ## Choose agent models
 

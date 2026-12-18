@@ -188,12 +188,14 @@ func (w *Worktree) Branch() string { return strings.TrimPrefix(w.base.branch, "r
 
 func (w *Worktree) BaseCommit() string { return w.base.commit }
 
-func (w *Worktree) Tree(ctx context.Context) (string, error) { return w.stage(ctx) }
+func (w *Worktree) Tree(ctx context.Context, artifacts ...string) (string, error) {
+	return w.stage(ctx, artifacts...)
+}
 
-func (w *Worktree) Review(ctx context.Context) (Proposal, error) {
+func (w *Worktree) Review(ctx context.Context, artifacts ...string) (Proposal, error) {
 	ctx, cancel := context.WithTimeout(ctx, reviewTimeout)
 	defer cancel()
-	revision, err := w.stage(ctx)
+	revision, err := w.stage(ctx, artifacts...)
 	if err != nil {
 		return Proposal{}, err
 	}
@@ -201,10 +203,10 @@ func (w *Worktree) Review(ctx context.Context) (Proposal, error) {
 }
 
 // Changes records the affected files without generating each file's patch.
-func (w *Worktree) Changes(ctx context.Context) (Proposal, error) {
+func (w *Worktree) Changes(ctx context.Context, artifacts ...string) (Proposal, error) {
 	ctx, cancel := context.WithTimeout(ctx, reviewTimeout)
 	defer cancel()
-	revision, err := w.stage(ctx)
+	revision, err := w.stage(ctx, artifacts...)
 	if err != nil {
 		return Proposal{}, err
 	}
@@ -259,7 +261,7 @@ func reviewTree(ctx context.Context, directory, base, revision string) (Proposal
 	return proposal, nil
 }
 
-func (w *Worktree) stage(ctx context.Context) (string, error) {
+func (w *Worktree) stage(ctx context.Context, artifacts ...string) (string, error) {
 	dir, err := git(ctx, w.path, "rev-parse", "--absolute-git-dir")
 	if err != nil {
 		return "", err
@@ -269,6 +271,26 @@ func (w *Worktree) stage(ctx context.Context) (string, error) {
 	}
 	if _, err := git(ctx, w.path, "add", "--all", "--", "."); err != nil {
 		return "", err
+	}
+	// Task artifacts are explicitly requested by Trama and may match the
+	// project's ignore patterns. Never force-add a directory or other files.
+	for _, artifact := range artifacts {
+		if err := validatePath(artifact); err != nil || filepath.Base(artifact) != artifact {
+			return "", ErrUnsupportedFile
+		}
+		info, err := os.Lstat(filepath.Join(w.path, artifact))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", err
+		}
+		if !info.Mode().IsRegular() && info.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		if _, err := git(ctx, w.path, "--literal-pathspecs", "add", "--force", "--", artifact); err != nil {
+			return "", err
+		}
 	}
 	tree, err := git(ctx, w.path, "write-tree")
 	return strings.TrimSpace(tree), err

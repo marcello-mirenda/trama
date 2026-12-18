@@ -1,5 +1,87 @@
 import Foundation
 
+enum TaskKind: String, Codable, CaseIterable, Identifiable {
+    case development, analysis, review, planning
+
+    var id: Self { self }
+    var label: String { rawValue.capitalized }
+
+    var icon: String {
+        switch self {
+        case .development: "chevron.left.forwardslash.chevron.right"
+        case .analysis: "doc.text.magnifyingglass"
+        case .review: "checklist"
+        case .planning: "list.bullet.rectangle"
+        }
+    }
+
+    var description: String {
+        switch self {
+        case .development: "Implement changes for review and integration into Git."
+        case .analysis: "Investigate a question and produce a Markdown report."
+        case .review: "Inspect the project and report actionable findings."
+        case .planning: "Design a solution and propose follow-up tasks."
+        }
+    }
+}
+
+struct TaskResult: Decodable {
+    let markdown: String
+    let items: [ResultItem]
+
+    var exportMarkdown: String {
+        guard !items.isEmpty else { return markdown }
+        let sections = items.map { item in
+            var metadata = ["- Type: \(item.kind.rawValue)"]
+            if let severity = item.severity { metadata.append("- Severity: \(severity)") }
+            if let reference = item.reference { metadata.append("- Reference: \(reference)") }
+            if let dependsOn = item.dependsOn, !dependsOn.isEmpty {
+                metadata.append("- Prerequisites: [\(dependsOn.map(String.init).joined(separator: " "))]")
+            }
+            return "### \(item.title)\n\n\(metadata.joined(separator: "\n"))\n\n\(item.objective)"
+        }
+        return markdown + "\n\n## Follow-up tasks\n\n" + sections.joined(separator: "\n\n") + "\n"
+    }
+}
+
+struct ResultItem: Decodable {
+    let title: String
+    let objective: String
+    let kind: TaskKind
+    let severity: String?
+    let file: String?
+    let line: Int?
+    let dependsOn: [Int]?
+
+    var reference: String? {
+        guard let file, !file.isEmpty else { return nil }
+        if let line, line > 0 { return "\(file):\(line)" }
+        return file
+    }
+}
+
+struct TaskDraft {
+    let id: String
+    let title: String
+    let kind: TaskKind
+    let prompt: String
+    let sourceTaskID: String?
+    let agentID: String?
+    let skillID: String?
+    let execution: ExecutionSettings?
+
+    init(task: GoalInfo) {
+        id = task.id
+        title = task.displayTitle
+        kind = task.taskKind
+        prompt = task.prompt
+        sourceTaskID = task.sourceTaskId
+        agentID = task.agentId
+        skillID = task.skillId
+        execution = task.execution
+    }
+}
+
 struct ReviewRound: Decodable {
     let summary: String
     let feedback: String
@@ -7,12 +89,13 @@ struct ReviewRound: Decodable {
 
 struct GoalInfo: Decodable, Identifiable {
     enum State: String, Decodable {
-        case running, review, queued, accepted, discarded, interrupted
+        case planned, running, review, queued, accepted, discarded, interrupted
 
         var isOpen: Bool { self == .running || self == .review }
 
         var label: String {
             switch self {
+            case .planned: "Planned"
             case .running: "Running"
             case .review: "In review"
             case .queued: "Ready to merge"
@@ -24,6 +107,7 @@ struct GoalInfo: Decodable, Identifiable {
 
         var icon: String {
             switch self {
+            case .planned: "calendar"
             case .running: "ellipsis.circle"
             case .review: "doc.text.magnifyingglass"
             case .queued: "arrow.triangle.branch"
@@ -36,6 +120,15 @@ struct GoalInfo: Decodable, Identifiable {
 
     let id: String
     let projectId: String
+    let kind: TaskKind?
+    let title: String?
+    let sourceTaskId: String?
+    let sourceItem: Int?
+    let dependsOn: [String]?
+    let documentPath: String?
+    let documentModified: Bool?
+    var result: TaskResult?
+    var resultError: String?
     let agentId: String?
     let skillId: String?
     let execution: ExecutionSettings?
@@ -68,6 +161,9 @@ struct GoalInfo: Decodable, Identifiable {
     var checkResults: [CheckResult]?
 
     var checksRunning: Bool { checkResults?.contains { $0.result.status.isInProgress } == true }
+    var taskKind: TaskKind { kind ?? .development }
+    var displayTitle: String { title ?? prompt }
+    var isDevelopment: Bool { taskKind == .development }
     var needsMonitoring: Bool { state == .running || (state == .review && (checksRunning || previewURL?.isFileURL == false)) }
 
     func hasFailedChecks(revision: String?) -> Bool {
@@ -81,6 +177,7 @@ struct GoalInfo: Decodable, Identifiable {
         if state == .review && checksRunning { return "Verifying" }
         if state == .review && outcome == "interrupted" { return "Stopped" }
         if state == .review && outcome == "failed" { return "Failed" }
+        if state == .accepted && !isDevelopment { return "Approved" }
         return state.label
     }
 
@@ -143,6 +240,8 @@ struct GoalActivity: Decodable, Identifiable, Equatable {
     let kind: String
     let message: String
     let detail: String?
+    let command: String?
+    let output: String?
     let model: String?
     let requestedModel: String?
     let state: State?
@@ -252,6 +351,8 @@ struct Proposal: Decodable {
     let localCommands: LocalCommands?
     let checkResults: [CheckResult]?
     let updatedAt: Int64?
+    let result: TaskResult?
+    let resultError: String?
 }
 
 struct ChangedFile: Decodable, Identifiable {

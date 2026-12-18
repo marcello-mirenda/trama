@@ -226,17 +226,41 @@ struct LocalClient {
         try await request("GET", "/v1/agents", queryItems: [URLQueryItem(name: "projectId", value: project)])
     }
 
-    func brainstorm(project: String, prompt: String, agent: String, execution: ExecutionSettings?) async throws -> [String] {
-        let body = try JSONEncoder().encode(BrainstormRequest(prompt: prompt, agentId: agent, execution: execution))
+    func brainstorm(project: String, prompt: String, agent: String, execution: ExecutionSettings?, kind: TaskKind) async throws -> [String] {
+        let body = try JSONEncoder().encode(BrainstormRequest(prompt: prompt, agentId: agent, execution: execution, kind: kind))
         return try await request("POST", "/v1/projects/\(project)/brainstorm", body: body, timeout: 100)
     }
 
-    func startGoal(project: String, prompt: String, agent: String, skill: String?, execution: ExecutionSettings?, clarifications: [Clarification]) async throws -> GoalInfo {
+    func startGoal(project: String, prompt: String, agent: String, skill: String?, execution: ExecutionSettings?, clarifications: [Clarification], kind: TaskKind, sourceTaskID: String?, draftID: String?) async throws -> GoalInfo {
         let parameters = StartGoalRequest(projectId: project, prompt: prompt, agentId: agent, skillId: skill,
                                           execution: execution,
-                                          clarifications: clarifications.isEmpty ? nil : clarifications)
+                                          clarifications: clarifications.isEmpty ? nil : clarifications,
+                                          kind: kind, sourceTaskId: sourceTaskID, draftId: draftID)
         let body = try JSONEncoder().encode(parameters)
         return try await request("POST", "/v1/goals", body: body)
+    }
+
+    func createFollowUps(project: String, task: String, items: [Int]) async throws -> [GoalInfo] {
+        try await request("POST", "/v1/projects/\(project)/tasks/\(task)/follow-ups", body: JSONEncoder().encode(["items": items]))
+    }
+
+    func savePlanned(project: String, task: String, prompt: String, agent: String, skill: String?, execution: ExecutionSettings?) async throws -> GoalInfo {
+        struct DraftRequest: Encodable {
+            let prompt: String
+            let agentId: String
+            let skillId: String?
+            let execution: ExecutionSettings?
+        }
+        let body = try JSONEncoder().encode(DraftRequest(prompt: prompt, agentId: agent, skillId: skill, execution: execution))
+        return try await request("PUT", "/v1/projects/\(project)/tasks/\(task)/draft", body: body)
+    }
+
+    func discardPlanned(project: String, task: String) async throws -> GoalInfo {
+        try await request("DELETE", "/v1/projects/\(project)/tasks/\(task)/draft")
+    }
+
+    func restorePlanned(project: String, task: String) async throws -> GoalInfo {
+        try await request("POST", "/v1/projects/\(project)/tasks/\(task)/draft/restore")
     }
 
     func cancel(goal: String) async throws -> GoalInfo {
@@ -349,12 +373,16 @@ struct LocalClient {
         let skillId: String?
         let execution: ExecutionSettings?
         let clarifications: [Clarification]?
+        let kind: TaskKind
+        let sourceTaskId: String?
+        let draftId: String?
     }
 
     private struct BrainstormRequest: Encodable {
         let prompt: String
         let agentId: String
         let execution: ExecutionSettings?
+        let kind: TaskKind
     }
 
     private struct AcceptRequest: Encodable {

@@ -47,6 +47,9 @@ func (s *Service) Verify(ctx context.Context, id, command string) (Info, error) 
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if !g.info.Kind.IsDevelopment() {
+		return Info{}, ErrDevelopmentOnly
+	}
 	if g.info.State != inReview {
 		return Info{}, ErrClosedGoal
 	}

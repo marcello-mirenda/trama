@@ -5,6 +5,26 @@ struct TaskHistoryView: View {
     @Binding var selection: String?
     let newGoal: () -> Void
     let openGoal: (String) -> Void
+    @State private var filter: Filter = .all
+
+    private enum Filter: String, CaseIterable {
+        case all = "All", planned = "Planned", active = "Active", completed = "Completed"
+    }
+
+    private var visibleTasks: [GoalInfo] {
+        switch filter {
+        case .all: workspace.tasks
+        case .planned:
+            workspace.tasks.filter { $0.state == .planned }.sorted {
+                let first = $0.sourceTaskId ?? $0.id
+                let second = $1.sourceTaskId ?? $1.id
+                if first == second { return ($0.sourceItem ?? 0) < ($1.sourceItem ?? 0) }
+                return first < second
+            }
+        case .active: workspace.tasks.filter { $0.state.isOpen || $0.state == .queued }
+        case .completed: workspace.tasks.filter { !$0.state.isOpen && $0.state != .queued && $0.state != .planned }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,19 +35,34 @@ struct TaskHistoryView: View {
                     Text("\(running) running").font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                 }
                 Spacer()
+                if filter == .planned, !workspace.readyDrafts.isEmpty {
+                    Button("Start \(workspace.readyDrafts.count) ready", systemImage: "play.fill") {
+                        workspace.startReadyDrafts { id in
+                            filter = .active
+                            selection = id
+                        }
+                    }
+                    .buttonStyle(TramaButtonStyle.secondary)
+                    .disabled(workspace.busy || workspace.hasChanges || workspace.project?.dirty == true)
+                    .help("Start all planned tasks whose prerequisites are complete, using their saved agent settings")
+                }
                 Button("New task", systemImage: "plus", action: newGoal)
                     .buttonStyle(TramaButtonStyle.primary)
                     .disabled(workspace.busy)
             }
             .padding(18)
+            Picker("Filter tasks", selection: $filter) {
+                ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 18).padding(.bottom, 12)
             TramaDivider()
 
-            if workspace.tasks.isEmpty {
-                ContentUnavailableView("No tasks", systemImage: "list.bullet.rectangle")
+            if visibleTasks.isEmpty {
+                ContentUnavailableView("No \(filter == .all ? "" : filter.rawValue.lowercased() + " ")tasks", systemImage: "list.bullet.rectangle")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 HSplitView {
-                    List(workspace.tasks, selection: $selection) { task in
+                    List(visibleTasks, selection: $selection) { task in
                         TaskRow(task: task).tag(task.id)
                     }
                     .listStyle(.inset)
@@ -36,7 +71,8 @@ struct TaskHistoryView: View {
                     .background(TramaTheme.sidebar)
 
                     if let task = workspace.tasks.first(where: { $0.id == selection }) {
-                        TaskDetailPane(workspace: workspace, task: task, openGoal: { openGoal(task.id) }).id(task.id)
+                        TaskDetailPane(workspace: workspace, task: task, openGoal: { openGoal(task.id) },
+                                       selectTask: { filter = .all; selection = $0 }).id(task.id)
                             .frame(minWidth: 280, maxWidth: .infinity)
                     } else {
                         ContentUnavailableView("Select a task", systemImage: "list.bullet.rectangle")
@@ -49,6 +85,17 @@ struct TaskHistoryView: View {
         .onChange(of: workspace.tasks.map(\.id), initial: true) {
             if !workspace.tasks.contains(where: { $0.id == selection }) { selection = workspace.tasks.first?.id }
         }
+        .onChange(of: filter) {
+            if !visibleTasks.contains(where: { $0.id == selection }) { selection = visibleTasks.first?.id }
+        }
+        .onChange(of: selection) {
+            if let selection, !visibleTasks.contains(where: { $0.id == selection }) { filter = .all }
+        }
+        .onChange(of: visibleTasks.map(\.id)) {
+            if let selection, !visibleTasks.contains(where: { $0.id == selection }) && filter != .all {
+                self.selection = visibleTasks.first?.id
+            }
+        }
     }
 }
 
@@ -57,10 +104,12 @@ struct TaskRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(task.prompt).font(TramaTheme.emphasis).lineLimit(2)
-            Text(task.date, format: .dateTime.day().month(.abbreviated).hour().minute())
-                .font(TramaTheme.font)
-                .foregroundStyle(TramaTheme.muted)
+            Text(task.displayTitle).font(TramaTheme.emphasis).lineLimit(2)
+            HStack(spacing: 8) {
+                Label(task.taskKind.label, systemImage: task.taskKind.icon)
+                Text(task.date, format: .dateTime.day().month(.abbreviated).hour().minute())
+            }
+            .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
             HStack(spacing: 8) {
                 Label(task.statusLabel, systemImage: task.statusIcon)
                     .foregroundStyle(task.state == .running ? TramaTheme.accent : task.outcome == "failed" ? TramaTheme.failure : TramaTheme.muted)
@@ -88,8 +137,10 @@ private struct TaskDetailPane: View {
     @ObservedObject var workspace: Workspace
     let task: GoalInfo
     let openGoal: () -> Void
+    let selectTask: (String) -> Void
     @State private var loaded: GoalInfo?
     @State private var error: String?
+    @State private var confirmDiscard = false
 
     private var current: GoalInfo {
         if let goal = workspace.goal, goal.id == task.id { return goal }
@@ -117,6 +168,25 @@ private struct TaskDetailPane: View {
                         }
                     }
                 }
+                if task.state == .planned {
+                    HStack {
+                        Button("Configure task", systemImage: "slider.horizontal.3", action: openGoal)
+                            .buttonStyle(TramaButtonStyle.primary)
+                        Button("Discard draft", role: .destructive) { confirmDiscard = true }
+                    }
+                    .disabled(workspace.busy)
+                    if !workspace.blockers(for: task).isEmpty {
+                        Label("Waiting for prerequisites", systemImage: "link")
+                            .foregroundStyle(TramaTheme.warning)
+                    } else {
+                        Label("Ready to start", systemImage: "checkmark.circle")
+                            .foregroundStyle(TramaTheme.success)
+                    }
+                }
+                if task.state == .discarded, task.sourceItem != nil, task.baseCommit.isEmpty {
+                    Button("Restore draft", systemImage: "arrow.uturn.backward") { workspace.restorePlanned(task) }
+                        .buttonStyle(TramaButtonStyle.secondary).disabled(workspace.busy)
+                }
                 if current.state == .review || current.state == .queued {
                     let overlapping = workspace.overlappingFiles(for: current)
                     if !overlapping.isEmpty {
@@ -129,6 +199,13 @@ private struct TaskDetailPane: View {
                     }
                 }
                 TaskDetails(task: current)
+                if !current.isDevelopment && current.state != .running && current.state != .planned && !current.baseCommit.isEmpty {
+                    TaskResultView(task: current, followUps: workspace.tasks,
+                                   createFollowUps: { items in workspace.createFollowUps(source: current, items: items, completion: selectTask) },
+                                   openTask: selectTask)
+                    .disabled(workspace.busy)
+                }
+                relatedTasks(current)
                 if current.activity?.isEmpty == false {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Activity").font(TramaTheme.emphasis)
@@ -153,6 +230,40 @@ private struct TaskDetailPane: View {
                 if !Task.isCancelled { self.error = error.localizedDescription }
             }
         }
+        .alert("Discard planned task?", isPresented: $confirmDiscard) {
+            Button("Cancel", role: .cancel) {}
+            Button("Discard", role: .destructive) { workspace.discardPlanned(task) }
+        }
+    }
+
+    @ViewBuilder private func relatedTasks(_ task: GoalInfo) -> some View {
+        let parent = workspace.tasks.first { $0.id == task.sourceTaskId }
+        let children = workspace.tasks.filter { $0.sourceTaskId == task.id }
+        let prerequisites = (task.dependsOn ?? []).compactMap { id in workspace.tasks.first { $0.id == id } }
+        if parent != nil || !children.isEmpty || !prerequisites.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                if let parent {
+                    Text("Source task").font(TramaTheme.emphasis)
+                    Button { selectTask(parent.id) } label: { TaskRow(task: parent) }
+                        .buttonStyle(.plain)
+                }
+                if !prerequisites.isEmpty {
+                    Text("Prerequisites").font(TramaTheme.emphasis)
+                    ForEach(prerequisites) { dependency in
+                        Button { selectTask(dependency.id) } label: { TaskRow(task: dependency) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                if !children.isEmpty {
+                    Text("Follow-up tasks").font(TramaTheme.emphasis)
+                    ForEach(children) { child in
+                        Button { selectTask(child.id) } label: { TaskRow(task: child) }
+                            .buttonStyle(.plain)
+                    }
+                }
+            }
+            .projectCard()
+        }
     }
 }
 
@@ -163,10 +274,11 @@ struct TaskDetails: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(spacing: 12) {
+                Label(task.taskKind.label, systemImage: task.taskKind.icon)
                 Label(task.statusLabel, systemImage: task.statusIcon)
                 Text(task.date, format: .dateTime.day().month(.abbreviated).year().hour().minute())
-                Label(task.branch, systemImage: "arrow.triangle.branch")
-                Text(task.agentName)
+                if !task.branch.isEmpty { Label(task.branch, systemImage: "arrow.triangle.branch") }
+                if task.agentId != nil { Text(task.agentName) }
             }
             .font(TramaTheme.font)
             .foregroundStyle(TramaTheme.muted)
@@ -198,6 +310,10 @@ struct TaskDetails: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Objective").font(TramaTheme.emphasis)
                 Text(task.prompt).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                if let sourceTaskId = task.sourceTaskId {
+                    Label("Follow-up to task \(sourceTaskId.prefix(8))", systemImage: "arrow.turn.down.right")
+                        .foregroundStyle(TramaTheme.muted)
+                }
                 if let clarifications = task.clarifications, !clarifications.isEmpty {
                     DisclosureGroup("Brainstorm answers") {
                         VStack(alignment: .leading, spacing: 10) {
@@ -277,7 +393,7 @@ struct TaskDetails: View {
                 if let warning = task.warning {
                     Label(warning, systemImage: "exclamationmark.triangle").foregroundStyle(TramaTheme.warning)
                 }
-                if let files = task.files, !files.isEmpty {
+                if let files = task.files, !files.isEmpty, task.isDevelopment || task.resultError != nil {
                     TramaDivider()
                     ForEach(files) { file in
                         HStack(alignment: .firstTextBaseline) {
@@ -294,7 +410,7 @@ struct TaskDetails: View {
                 LocalCommandDetails(commands: commands).projectCard()
             }
 
-            if showsTests {
+            if showsTests && task.isDevelopment && task.state != .planned {
                 if let checks = task.checkResults, !checks.isEmpty {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Verification checks").font(TramaTheme.emphasis)

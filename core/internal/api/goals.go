@@ -11,6 +11,9 @@ import (
 func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		ProjectID      string                  `json:"projectId"`
+		Kind           goal.TaskKind           `json:"kind"`
+		SourceTaskID   string                  `json:"sourceTaskId"`
+		DraftID        string                  `json:"draftId"`
 		Prompt         string                  `json:"prompt"`
 		AgentID        string                  `json:"agentId"`
 		SkillID        string                  `json:"skillId"`
@@ -26,7 +29,12 @@ func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	started, err := s.goals.Start(r.Context(), project, request.Prompt, request.AgentID, request.SkillID, request.Clarifications, request.Execution)
+	var started goal.Info
+	if request.DraftID != "" {
+		started, err = s.goals.StartPlanned(r.Context(), project, request.DraftID, request.Prompt, request.AgentID, request.SkillID, request.Clarifications, request.Execution)
+	} else {
+		started, err = s.goals.Start(r.Context(), project, request.Prompt, request.AgentID, request.SkillID, request.Clarifications, request.Execution, request.Kind, request.SourceTaskID)
+	}
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -37,6 +45,7 @@ func (s server) startGoal(w http.ResponseWriter, r *http.Request) {
 func (s server) brainstormGoal(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Prompt    string                  `json:"prompt"`
+		Kind      goal.TaskKind           `json:"kind"`
 		AgentID   string                  `json:"agentId"`
 		Execution *goal.ExecutionSettings `json:"execution"`
 	}
@@ -53,7 +62,7 @@ func (s server) brainstormGoal(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	questions, err := goal.Brainstorm(r.Context(), request.Prompt, request.AgentID, config.Primary)
+	questions, err := goal.Brainstorm(r.Context(), request.Prompt, request.AgentID, config.Primary, request.Kind)
 	respond(w, questions, err)
 }
 

@@ -132,6 +132,22 @@ private struct ActivityLine: View {
     let event: GoalActivity
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            summary
+            if event.failed && (event.kind == "command" || event.kind == "check" || event.output != nil) {
+                DisclosureGroup {
+                    errorDetails
+                } label: {
+                    Text("Error details")
+                        .font(TramaTheme.emphasis)
+                        .foregroundStyle(TramaTheme.accent)
+                }
+                .padding(.leading, 25)
+            }
+        }
+    }
+
+    private var summary: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: event.icon)
                 .frame(width: 17)
@@ -164,6 +180,39 @@ private struct ActivityLine: View {
                 .fixedSize()
         }
         .font(TramaTheme.font)
+    }
+
+    private var errorDetails: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let command = event.command {
+                diagnosticSection("Command", text: command)
+            }
+            if let output = event.output {
+                diagnosticSection("Output", text: output)
+            } else {
+                Text(event.command == nil ? "Command output was not recorded for this event." : "No output was reported.")
+                    .font(TramaTheme.font)
+                    .foregroundStyle(TramaTheme.muted)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(TramaTheme.panel, in: RoundedRectangle(cornerRadius: 6))
+        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(TramaTheme.border) }
+        .padding(.top, 5)
+    }
+
+    private func diagnosticSection(_ title: String, text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(TramaTheme.emphasis)
+                .foregroundStyle(TramaTheme.muted)
+            Text(verbatim: text)
+                .font(TramaTheme.font)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func outcome(for state: GoalActivity.State) -> String {

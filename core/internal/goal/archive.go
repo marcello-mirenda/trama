@@ -78,10 +78,12 @@ func (s *Service) History(projectID string) ([]Info, error) {
 	}
 	history := make([]Info, 0, len(archived))
 	for _, task := range archived {
+		s.attachDocument(&task)
 		task.Activity = nil
 		task.LiveActivity = ""
 		task.Feedback = nil
 		task.SavedDiff = nil
+		task.Result = nil
 		task.AutomaticRevisions = nil
 		task.CheckResults = slices.Clone(task.CheckResults)
 		for i := range task.CheckResults {
@@ -119,7 +121,9 @@ func (s *Service) Task(projectID, id string) (Info, error) {
 		task.mu.Lock()
 		defer task.mu.Unlock()
 		if task.info.ProjectID == projectID {
-			return task.info, nil
+			info := task.info
+			s.attachDocument(&info)
+			return info, nil
 		}
 		return Info{}, ErrUnknownGoal
 	}
@@ -141,6 +145,10 @@ func (s *Service) readTask(projectID, id string) (Info, error) {
 	if info.ID != id || info.ProjectID != projectID {
 		return Info{}, ErrUnknownGoal
 	}
+	if info.Kind == "" {
+		info.Kind = Development
+	}
+	s.attachDocument(&info)
 	return info, nil
 }
 

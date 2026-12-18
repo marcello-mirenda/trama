@@ -5,6 +5,7 @@ struct ProjectView: View {
     @State private var page: Page? = .overview
     @State private var selectedTask: String?
     @State private var showsGoal = false
+    @State private var taskDraft: TaskDraft?
     @State private var gitTab: GitPaneTab = .commits
     @State private var selectedBranch: String?
     @State private var selectedCommit: String?
@@ -15,13 +16,14 @@ struct ProjectView: View {
     @State private var executionAgent = "codex"
 
     private enum Page: String, CaseIterable, Identifiable {
-        case overview, tasks, skills, repository
+        case overview, tasks, documents, skills, repository
         var id: Self { self }
 
         var label: String {
             switch self {
             case .overview: "Overview"
             case .tasks: "Tasks"
+            case .documents: "Documents"
             case .skills: "Skills"
             case .repository: "Repository"
             }
@@ -31,6 +33,7 @@ struct ProjectView: View {
             switch self {
             case .overview: "square.grid.2x2"
             case .tasks: "list.bullet.rectangle"
+            case .documents: "books.vertical"
             case .skills: "sparkles"
             case .repository: "arrow.triangle.branch"
             }
@@ -52,6 +55,10 @@ struct ProjectView: View {
                         Text(workspace.tasks.count.formatted())
                             .font(TramaTheme.font)
                             .foregroundStyle(TramaTheme.muted)
+                    }
+                    if item == .documents {
+                        let count = workspace.tasks.filter { $0.state == .accepted && !$0.isDevelopment }.count
+                        if count > 0 { Text(count.formatted()).font(TramaTheme.font).foregroundStyle(TramaTheme.muted) }
                     }
                     if workspace.hasChanges, item == (openSkill == nil ? .repository : .skills) {
                         Image(systemName: "circle.fill").font(.system(size: 6))
@@ -79,7 +86,10 @@ struct ProjectView: View {
                         configureVerification: { showsVerificationProfile = true }
                     )
                 case .tasks:
-                    TaskHistoryView(workspace: workspace, selection: $selectedTask, newGoal: openGoal, openGoal: openExistingGoal)
+                    TaskHistoryView(workspace: workspace, selection: $selectedTask, newGoal: openGoal,
+                                    openGoal: openExistingGoal)
+                case .documents:
+                    ProjectDocumentsView(workspace: workspace, openTask: showTask)
                 case .skills:
                     SkillsView(workspace: workspace, openSkill: openSkill)
                 case .repository:
@@ -143,7 +153,7 @@ struct ProjectView: View {
             selectedCommit = nil
             showsProjectFiles = false
         }
-        .sheet(isPresented: $showsGoal, onDismiss: selectLatestTask) { GoalView(workspace: workspace) }
+        .sheet(isPresented: $showsGoal, onDismiss: selectLatestTask) { GoalView(workspace: workspace, draft: taskDraft, openCreatedTask: showTask) }
         .sheet(isPresented: $showsLocalChanges) { LocalChangesView(workspace: workspace) }
         .sheet(isPresented: $showsVerificationProfile) {
             VerificationProfileEditor(profile: workspace.project?.verificationProfile,
@@ -173,12 +183,19 @@ struct ProjectView: View {
     private var openSkill: SkillFile? { workspace.openPath.flatMap(SkillFile.init(path:)) }
 
     private func openGoal() {
+        taskDraft = nil
         workspace.newGoal()
         showsGoal = true
     }
 
     private func openExistingGoal(_ id: String) {
-        workspace.openTask(id)
+        taskDraft = nil
+        if let task = workspace.tasks.first(where: { $0.id == id }), task.state == .planned {
+            taskDraft = TaskDraft(task: task)
+            workspace.newGoal()
+        } else {
+            workspace.openTask(id)
+        }
         showsGoal = true
     }
 

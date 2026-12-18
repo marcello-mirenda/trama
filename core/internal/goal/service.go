@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log"
 	"path/filepath"
 	"slices"
@@ -42,6 +43,8 @@ type ReviewRound struct {
 
 type ReviewResult struct {
 	repository.Proposal
+	Result         *TaskResult            `json:"result,omitempty"`
+	ResultError    string                 `json:"resultError,omitempty"`
 	PreviewCommand string                 `json:"previewCommand,omitempty"`
 	LocalCommands  analysis.LocalCommands `json:"localCommands"`
 	CheckResults   []CheckResult          `json:"checkResults,omitempty"`
@@ -56,6 +59,15 @@ type Info struct {
 	PreviewURL         string                  `json:"previewURL,omitempty"`
 	ID                 string                  `json:"id"`
 	ProjectID          string                  `json:"projectId"`
+	Kind               TaskKind                `json:"kind"`
+	Title              string                  `json:"title,omitempty"`
+	SourceTaskID       string                  `json:"sourceTaskId,omitempty"`
+	SourceItem         *int                    `json:"sourceItem,omitempty"`
+	DependsOn          []string                `json:"dependsOn,omitempty"`
+	DocumentPath       string                  `json:"documentPath,omitempty"`
+	DocumentModified   bool                    `json:"documentModified,omitempty"`
+	Result             *TaskResult             `json:"result,omitempty"`
+	ResultError        string                  `json:"resultError,omitempty"`
 	AgentID            string                  `json:"agentId,omitempty"`
 	SkillID            string                  `json:"skillId,omitempty"`
 	Execution          *ExecutionSettings      `json:"execution,omitempty"`
@@ -106,6 +118,8 @@ type ActivityUpdate struct {
 	Kind           string `json:"kind"`
 	Message        string `json:"message"`
 	Detail         string `json:"detail,omitempty"`
+	Command        string `json:"command,omitempty"`
+	Output         string `json:"output,omitempty"`
 	Model          string `json:"model,omitempty"`
 	RequestedModel string `json:"requestedModel,omitempty"`
 	State          string `json:"state,omitempty"`
@@ -127,6 +141,7 @@ type File struct {
 }
 
 const (
+	planned     = "planned"
 	running     = "running"
 	inReview    = "review"
 	queued      = "queued"
@@ -155,6 +170,7 @@ type Service struct {
 	runner     Runner
 	mu         sync.Mutex
 	restoreMu  sync.Mutex
+	planMu     sync.Mutex
 	goals      map[string]*execution
 	starts     sync.WaitGroup
 	runs       sync.WaitGroup
@@ -198,10 +214,24 @@ func validatePrompt(prompt string) (string, error) {
 	return prompt, nil
 }
 
-func (s *Service) Start(ctx context.Context, project *repository.Project, prompt, agentID, skillID string, clarifications []Clarification, requested *ExecutionSettings) (Info, error) {
+func (s *Service) Start(ctx context.Context, project *repository.Project, prompt, agentID, skillID string, clarifications []Clarification, requested *ExecutionSettings, kind TaskKind, sourceTaskID string) (Info, error) {
+	return s.start(ctx, project, prompt, agentID, skillID, clarifications, requested, kind, sourceTaskID, nil)
+}
+
+func (s *Service) start(ctx context.Context, project *repository.Project, prompt, agentID, skillID string, clarifications []Clarification, requested *ExecutionSettings, kind TaskKind, sourceTaskID string, draft *Info) (Info, error) {
 	prompt, err := validatePrompt(prompt)
 	if err != nil {
 		return Info{}, err
+	}
+	kind, err = normalizeKind(kind)
+	if err != nil {
+		return Info{}, err
+	}
+	if sourceTaskID != "" {
+		source, err := s.Task(project.ID(), sourceTaskID)
+		if err != nil || source.State != accepted || source.Kind.IsDevelopment() || source.Result == nil {
+			return Info{}, ErrInvalidSource
+		}
 	}
 	clarifications, err = validateClarifications(clarifications)
 	if err != nil {
@@ -214,7 +244,7 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 	if err != nil {
 		return Info{}, err
 	}
-	runner, skillPath, err := s.taskRunner(project, agentID, skillID, config)
+	runner, skillPath, err := s.taskRunner(project, agentID, skillID, config, kind)
 	if err != nil {
 		return Info{}, err
 	}
@@ -223,6 +253,14 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 		return Info{}, err
 	}
 	id := hex.EncodeToString(random[:])
+	var dependencies []string
+	if draft != nil {
+		id = draft.ID
+		dependencies, err = s.dependencyCommits(ctx, project, *draft)
+		if err != nil {
+			return Info{}, err
+		}
+	}
 	key := project.RepositoryKey()
 	s.mu.Lock()
 	if s.closed {
@@ -237,6 +275,18 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 	ctx = context.WithoutCancel(ctx)
 	started := time.Now().UnixMilli()
 	worktree, err := project.CreateWorktree(ctx, filepath.Join(projectdata.Directory(s.dataRoot, project.ID()), "Worktrees"))
+	if err == nil {
+		for _, commit := range dependencies {
+			included, checkErr := project.ContainsCommit(ctx, commit, worktree.BaseCommit())
+			if checkErr != nil || !included {
+				if removeErr := worktree.Remove(ctx); removeErr != nil {
+					worktree.Release()
+					log.Printf("remove blocked task worktree: %v", removeErr)
+				}
+				return Info{}, fmt.Errorf("%w: the checked-out branch does not contain a prerequisite proposal", ErrTaskBlocked)
+			}
+		}
+	}
 	if err == nil && skillPath != "" && !project.HasCommittedFile(ctx, worktree.BaseCommit(), skillPath) {
 		if removeErr := worktree.Remove(ctx); removeErr != nil {
 			worktree.Release()
@@ -249,9 +299,15 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 	}
 	info := Info{
 		ID: id, ProjectID: project.ID(), AgentID: agentID, SkillID: skillID, Prompt: prompt, Branch: worktree.Branch(), BaseCommit: worktree.BaseCommit(),
+		Kind: kind, SourceTaskID: sourceTaskID,
 		Clarifications: clarifications, WorktreePath: worktree.Directory(), WorktreeGitDir: worktree.GitDirectory(),
 		State: running, Outcome: running, Summary: "The agent is preparing the proposal.",
 		CreatedAt: started, UpdatedAt: time.Now().UnixMilli(),
+	}
+	if draft != nil {
+		info.Title, info.SourceItem, info.DependsOn = draft.Title, draft.SourceItem, draft.DependsOn
+		info.CreatedAt = draft.CreatedAt
+		info.UpdatedAt = max(draft.UpdatedAt+1, info.UpdatedAt)
 	}
 	if agentID == "codex" || agentID == "claude" {
 		info.Execution = &config
@@ -283,11 +339,14 @@ func (s *Service) Start(ctx context.Context, project *repository.Project, prompt
 	return info, nil
 }
 
-func (s *Service) taskRunner(project *repository.Project, agentID, skillID string, config ExecutionSettings) (Runner, string, error) {
+func (s *Service) taskRunner(project *repository.Project, agentID, skillID string, config ExecutionSettings, kind TaskKind) (Runner, string, error) {
 	var skillPath string
 	if skillID != "" {
 		switch {
 		case agentID == "codex" && skillID == reviewGoSkillID:
+			if !kind.IsDevelopment() {
+				return nil, "", ErrDevelopmentOnly
+			}
 			skillPath = reviewGoSkillPath
 		case agentID == "claude" && claudeSkillName.MatchString(skillID):
 			skillPath = claudeSkillDirectory + "/" + skillID + "/SKILL.md"
@@ -305,6 +364,7 @@ func (s *Service) taskRunner(project *repository.Project, agentID, skillID strin
 		}
 		codex.reviewGoChanges = skillID == reviewGoSkillID
 		codex.execution = config
+		codex.kind = kind
 		runner = codex
 	case "claude":
 		claude, err := resolveClaude()
@@ -314,6 +374,7 @@ func (s *Service) taskRunner(project *repository.Project, agentID, skillID strin
 		claude.gitDirectory = project.RepositoryKey()
 		claude.skillPath = skillPath
 		claude.execution = config
+		claude.kind = kind
 		runner = claude
 	default:
 		return nil, "", ErrUnknownAgent
@@ -324,12 +385,19 @@ func (s *Service) taskRunner(project *repository.Project, agentID, skillID strin
 func (s *Service) run(ctx context.Context, g *execution, runner Runner, restarting bool) Info {
 	defer g.stop()
 	g.mu.Lock()
-	prompt := g.info.implementationPrompt()
+	info := g.info
+	prompt := info.implementationPrompt()
+	g.mu.Unlock()
+	if info.SourceTaskID != "" {
+		if source, err := s.Task(info.ProjectID, info.SourceTaskID); err == nil && source.Result != nil {
+			prompt += "\n\nUse the following approved source task report as reference material for the current objective and feedback.\n\nSource objective:\n" + source.Prompt + "\n\nSource report:\n" + source.Result.Markdown
+		}
+	}
+	prompt += info.resultInstructions()
 	if restarting {
 		prompt += "\n\nContinue from the existing changes in this worktree. Inspect the work already done and complete the objective and any previous review feedback."
 	}
-	g.mu.Unlock()
-	summary, err := runner.Run(context.WithValue(ctx, worktreeLeaseKey{}, g.worktree.Lease()), g.worktree.Directory(), prompt, func(update ActivityUpdate) {
+	emit := func(update ActivityUpdate) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
 		if update.transient {
@@ -356,7 +424,14 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner, restarti
 		}
 		g.addEvent(update)
 		s.record(&g.info)
-	})
+	}
+	var summary string
+	var err error
+	if demo, ok := runner.(DemoRunner); ok && !info.Kind.IsDevelopment() {
+		summary, err = demo.runResult(ctx, g.worktree.Directory(), info)
+	} else {
+		summary, err = runner.Run(context.WithValue(ctx, worktreeLeaseKey{}, g.worktree.Lease()), g.worktree.Directory(), prompt, emit)
+	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.info.State = inReview
@@ -497,7 +572,7 @@ func (s *Service) Review(ctx context.Context, id string) (ReviewResult, error) {
 		return result, nil
 	}
 	g.reviewed = ""
-	proposal, err := g.worktree.Review(ctx)
+	proposal, err := g.worktree.Review(ctx, g.info.resultArtifacts()...)
 	if err != nil {
 		return ReviewResult{}, err
 	}
@@ -511,16 +586,20 @@ func (s *Service) Review(ctx context.Context, id string) (ReviewResult, error) {
 	commands := g.detectLocalCommands(ctx, proposal.Revision)
 	g.info.setFiles(proposal)
 	g.info.SavedDiff = &proposal
+	g.captureResult(ctx, proposal)
 	g.reviewed = proposal.Revision
 	if changed {
 		g.info.UpdatedAt = max(g.info.UpdatedAt+1, time.Now().UnixMilli())
 		s.automaticChecks(g)
 	}
 	s.record(&g.info)
-	return ReviewResult{Proposal: proposal, PreviewCommand: commands.Preview.Command, LocalCommands: commands, CheckResults: g.info.CheckResults, UpdatedAt: g.info.UpdatedAt}, nil
+	return ReviewResult{Proposal: proposal, Result: g.info.Result, ResultError: g.info.ResultError, PreviewCommand: commands.Preview.Command, LocalCommands: commands, CheckResults: g.info.CheckResults, UpdatedAt: g.info.UpdatedAt}, nil
 }
 
 func (g *execution) detectLocalCommands(ctx context.Context, revision string) analysis.LocalCommands {
+	if !g.info.Kind.IsDevelopment() {
+		return analysis.LocalCommands{}
+	}
 	commands, err := analysis.ReviewedCommands(ctx, g.worktree, revision)
 	if err != nil {
 		log.Printf("detect local commands for %s: %v", g.info.ID, err)
@@ -551,6 +630,9 @@ func (s *Service) Accept(ctx context.Context, id, revision string, confirmFailed
 	}
 	if g.info.State != inReview {
 		return Info{}, ErrClosedGoal
+	}
+	if !g.info.Kind.IsDevelopment() {
+		return s.acceptResult(ctx, g, revision)
 	}
 	if g.info.ChecksRunning() {
 		return Info{}, ErrChecksRunning
@@ -740,7 +822,7 @@ func (s *Service) Restart(ctx context.Context, id string) (Info, error) {
 	if g.info.ChecksRunning() {
 		return Info{}, ErrChecksRunning
 	}
-	if _, err := g.worktree.Tree(ctx); err != nil {
+	if _, err := g.worktree.Tree(ctx, g.info.resultArtifacts()...); err != nil {
 		return Info{}, err
 	}
 	return s.rerun(g, "", g.info.ReviewComments)
@@ -756,7 +838,7 @@ func (s *Service) rerun(g *execution, message string, comments []ReviewComment) 
 		if err := config.normalize(g.info.AgentID); err != nil {
 			return Info{}, err
 		}
-		runner, _, err := s.taskRunner(g.project, g.info.AgentID, g.info.SkillID, config)
+		runner, _, err := s.taskRunner(g.project, g.info.AgentID, g.info.SkillID, config, g.info.Kind)
 		if err != nil {
 			return Info{}, err
 		}
@@ -778,6 +860,8 @@ func (s *Service) rerun(g *execution, message string, comments []ReviewComment) 
 	g.reviewed = ""
 	g.info.Revision = ""
 	g.info.Files = nil
+	g.info.Result = nil
+	g.info.ResultError = ""
 	g.info.Verification = nil
 	g.info.Build = nil
 	g.info.PreviewCommand = ""
@@ -823,7 +907,7 @@ func (g *execution) checkRevision(ctx context.Context, revision string) error {
 	if revision == "" || revision != g.reviewed {
 		return ErrReviewNeeded
 	}
-	tree, err := g.worktree.Tree(ctx)
+	tree, err := g.worktree.Tree(ctx, g.info.resultArtifacts()...)
 	if err != nil {
 		return err
 	}

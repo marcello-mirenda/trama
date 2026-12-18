@@ -19,6 +19,7 @@ var claudeSkillName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 type claudeRunner struct {
 	executable   string
+	kind         TaskKind
 	gitDirectory string
 	skillPath    string
 	execution    ExecutionSettings
@@ -105,8 +106,12 @@ func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, em
 		"--tools", "Read,Glob,Grep,Edit,Write,Bash,Agent,TaskOutput,TaskStop",
 		"--allowedTools", "Edit(./**),Write(./**),Agent", "--disallowedTools", "mcp__*")
 	cmd.Env = append(cmd.Env, "TMPDIR="+scratch)
-	instructions := taskInstructions + " Follow relevant project guidance in CLAUDE.md or AGENTS.md if present."
-	instructions += " Give a brief user-facing update before the first tool call and when moving between investigation, implementation, and verification."
+	instructions := taskInstructionsFor(runner.kind) + " Follow relevant project guidance in CLAUDE.md or AGENTS.md if present."
+	if runner.kind.IsDevelopment() {
+		instructions += " Give a brief user-facing update before the first tool call and when moving between investigation, implementation, and verification."
+	} else {
+		instructions += " Give a brief user-facing update before the first tool call and when moving between major stages of the task."
+	}
 	if runner.skillPath != "" {
 		instructions += "\nRead and follow " + runner.skillPath + " in this worktree to complete the objective."
 	}
@@ -133,6 +138,9 @@ func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, em
 		return "", claudeError(stream.diagnostic+"\n"+stderr.buffer.String(), bedrock, "Claude Code encountered an error. Review the diff for changes made so far.")
 	}
 	if stream.finalMessage == "" {
+		if !runner.kind.IsDevelopment() {
+			return "Claude Code finished. Review the task result.", nil
+		}
 		return "Claude Code finished. Review the diff and test results.", nil
 	}
 	return stream.finalMessage, nil
