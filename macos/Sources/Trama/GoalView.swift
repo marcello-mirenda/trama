@@ -8,6 +8,10 @@ struct GoalView: View {
     @State private var confirmDiscard = false
     @State private var confirmFailedTests = false
     @State private var command = ""
+    @State private var lastSuggestedTest: String?
+    @State private var customPreview = false
+    @State private var previewStart = ""
+    @State private var previewAddress = ""
     @State private var agentID = "codex"
     @State private var skillID: String?
     @State private var brainstorm = false
@@ -88,7 +92,20 @@ struct GoalView: View {
             feedback = ""
             tab = .summary
             if workspace.goal == nil { skillID = nil }
-            command = workspace.goal?.verification?.command ?? workspace.tasks.compactMap(\.verification).first?.command ?? ""
+            lastSuggestedTest = workspace.goal?.localCommands?.testCommand ?? workspace.tasks.compactMap(\.verification).first?.command
+            command = workspace.goal?.verification?.command ?? lastSuggestedTest ?? ""
+            customPreview = false
+            previewStart = ""
+            previewAddress = ""
+        }
+        .onChange(of: workspace.proposal?.localCommands, initial: true) { previous, current in
+            if let current {
+                let suggested = current.testCommand ?? workspace.tasks.compactMap(\.verification).first?.command
+                if command.isEmpty || command == lastSuggestedTest { command = suggested ?? "" }
+                lastSuggestedTest = suggested
+            }
+            if previewStart.isEmpty || previewStart == suggestedStart(previous) { previewStart = suggestedStart(current) }
+            if previewAddress.isEmpty || previewAddress == previous?.runURL { previewAddress = current?.runURL ?? "" }
         }
         .sheet(isPresented: $showsLocalChanges) { LocalChangesView(workspace: workspace) }
         .sheet(item: $editingComment) { draft in
@@ -161,6 +178,10 @@ struct GoalView: View {
             }
             if workspace.project?.dirty == true {
                 Text("Commit or stash the local changes to start from a clean worktree.")
+                    .foregroundStyle(TramaTheme.warning)
+            }
+            if workspace.project?.commits?.isEmpty == true {
+                Text("Create the first commit in Local Changes before starting a task.")
                     .foregroundStyle(TramaTheme.warning)
             }
             if prompt.utf8.count > 4096 {
@@ -268,6 +289,7 @@ struct GoalView: View {
 
     private var canStartGoal: Bool {
         !workspace.busy && !workspace.hasChanges && workspace.project?.dirty != true &&
+        workspace.project?.commits?.isEmpty != true &&
         selectedAgent?.available == true && prompt.utf8.count <= 4096 &&
         !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
@@ -432,49 +454,63 @@ struct GoalView: View {
     @ViewBuilder
     private func preview(_ goal: GoalInfo) -> some View {
         if let proposal = workspace.proposal {
-            if let command = proposal.previewCommand {
-                let build = goal.build.flatMap { $0.revision == proposal.revision ? $0 : nil }
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("Local preview").font(TramaTheme.emphasis)
-                        Text("Try this revision before accepting it. Trama prepares the preview in a temporary copy.")
-                            .foregroundStyle(TramaTheme.muted)
-                        Text(verbatim: command).font(TramaTheme.font).textSelection(.enabled)
-                        HStack(spacing: 12) {
-                            Button(workspace.buildingPreview ? "Preparing preview…" : "Prepare preview") {
-                                workspace.buildPreview()
-                            }
-                            .buttonStyle(TramaButtonStyle.secondary)
-                            .disabled(workspace.busy)
-                            if !workspace.buildingPreview, build?.status == .passed, let url = goal.previewURL {
-                                Button(url.isFileURL ? "Launch app" : "Open in browser") {
-                                    workspace.openPreview(url)
-                                }
-                                .buttonStyle(TramaButtonStyle.primary)
-                                .disabled(workspace.busy)
-                            }
+            let build = goal.build.flatMap { $0.revision == proposal.revision ? $0 : nil }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Local preview").font(TramaTheme.emphasis)
+                    Text("Try this revision before accepting it. Trama uses a temporary copy of the reviewed files.")
+                        .foregroundStyle(TramaTheme.muted)
+                    if let detected = proposal.previewCommand {
+                        Text(verbatim: detected).font(TramaTheme.font).textSelection(.enabled)
+                        if detected.contains("$TRAMA_PORT") {
+                            Text("Trama chooses an available loopback port for this preview.")
+                                .foregroundStyle(TramaTheme.muted)
                         }
-                        if let build, !workspace.buildingPreview {
-                            Text(build.status == .passed ? "Preview ready" : build.status.label)
-                                .foregroundStyle(build.status == .passed ? TramaTheme.success : TramaTheme.failure)
-                            if build.status != .passed, let output = build.output, !output.isEmpty {
-                                Text(verbatim: output)
-                                    .font(TramaTheme.font)
-                                    .textSelection(.enabled)
+                        Button(workspace.buildingPreview ? "Preparing preview…" : "Prepare preview") {
+                            workspace.buildPreview()
+                        }
+                        .buttonStyle(TramaButtonStyle.secondary)
+                        .disabled(workspace.busy)
+                        DisclosureGroup("Custom server command", isExpanded: $customPreview) { customServerForm }
+                    } else {
+                        Text("Enter the command that starts this project's web server and its local HTTP address.")
+                            .foregroundStyle(TramaTheme.muted)
+                        customServerForm
+                    }
+                    if !workspace.buildingPreview, let build {
+                        Text(build.status == .passed ? "Preview ready" : build.status.label)
+                            .foregroundStyle(build.status == .passed ? TramaTheme.success : TramaTheme.failure)
+                        if build.status == .passed, let url = goal.previewURL {
+                            if !url.isFileURL {
+                                Text(url.absoluteString).textSelection(.enabled).foregroundStyle(TramaTheme.muted)
+                            }
+                            HStack {
+                                Button(url.isFileURL ? "Launch app" : "Open in browser") { workspace.openPreview(url) }
+                                    .buttonStyle(TramaButtonStyle.primary)
+                                if !url.isFileURL {
+                                    Button("Stop preview") { workspace.stopPreview() }
+                                        .buttonStyle(TramaButtonStyle.secondary)
+                                }
+                            }
+                            .disabled(workspace.busy)
+                        }
+                        if let output = build.output, !output.isEmpty {
+                            if build.status == .passed {
+                                DisclosureGroup("Preview log") {
+                                    Text(verbatim: output).font(TramaTheme.font).textSelection(.enabled)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }
+                            } else {
+                                Text(verbatim: output).font(TramaTheme.font).textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .projectCard()
                 }
-            } else {
-                ContentUnavailableView {
-                    Label("Local preview unavailable", systemImage: "play.slash")
-                } description: {
-                    Text("There is no supported preview recipe for this revision. You can run a project command in Tests.")
-                } actions: {
-                    Button("Open Tests") { tab = .tests }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .projectCard()
+                if let commands = proposal.localCommands, !commands.isEmpty {
+                    LocalCommandDetails(commands: commands).projectCard()
                 }
             }
         } else if workspace.busy {
@@ -484,9 +520,41 @@ struct GoalView: View {
         }
     }
 
+    private func suggestedStart(_ commands: LocalCommands?) -> String {
+        guard let run = commands?.runCommand else { return "" }
+        if let setup = commands?.setupCommand { return "(\(setup)) && (\(run))" }
+        return run
+    }
+
+    private var customServerForm: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("Start command, e.g. go run .", text: $previewStart)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Preview start command")
+            TextField("http://127.0.0.1:8080/", text: $previewAddress)
+                .textFieldStyle(.roundedBorder)
+                .accessibilityLabel("Preview URL")
+            Button(workspace.buildingPreview ? "Starting server…" : "Start server") {
+                workspace.buildPreview(command: previewStart, address: previewAddress)
+            }
+            .buttonStyle(TramaButtonStyle.secondary)
+            .disabled(previewStart.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                      previewStart.utf8.count > 4096 || previewAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .disabled(workspace.busy)
+    }
+
     private func tests(_ goal: GoalInfo) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Command to run in the temporary worktree").font(TramaTheme.emphasis)
+            if let detected = workspace.proposal?.localCommands?.testCommand {
+                HStack {
+                    Text("Detected test: \(detected)").foregroundStyle(TramaTheme.muted).textSelection(.enabled)
+                    if command != detected {
+                        Button("Use detected command") { command = detected }.disabled(workspace.busy)
+                    }
+                }
+            }
             HStack {
                 TextField("e.g. go test ./...", text: $command)
                     .textFieldStyle(.roundedBorder)

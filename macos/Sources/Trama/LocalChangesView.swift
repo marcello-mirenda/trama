@@ -142,17 +142,18 @@ struct LocalChangesView: View {
                 TextField("Commit message", text: $commitMessage)
                     .frame(minWidth: 165, maxWidth: 280)
                     .disabled(!canEdit)
-                Button("Commit staged") {
+                Button(changes.hasStaged || changes.hasHead ? "Commit staged" : "Create first commit") {
                     workspace.updateLocalChanges(.commit(commitMessage)) { commitMessage = "" }
                 }
                 .buttonStyle(TramaButtonStyle.primary)
-                .disabled(!canEdit || !changes.hasStaged ||
+                .disabled(!canEdit || (!changes.hasStaged && (changes.hasHead || changes.dirty)) ||
                           commitMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                           commitMessage.utf8.count > 4096)
             }
             .buttonStyle(TramaButtonStyle.secondary)
-            if changes.dirty && !changes.hasHead {
-                Text("Create the first commit to use Git stash.").foregroundStyle(TramaTheme.muted)
+            if !changes.hasHead {
+                Text("Create the first commit before starting a task or using Git stash.")
+                    .foregroundStyle(TramaTheme.muted)
             }
             if commitMessage.utf8.count > 4096 {
                 Text("The commit message must fit in 4,096 bytes.").foregroundStyle(TramaTheme.warning)

@@ -17,6 +17,10 @@ struct DashboardView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 header
+                if let commands = project.localCommands, !commands.isEmpty {
+                    LocalCommandDetails(commands: commands)
+                        .projectCard()
+                }
                 ForEach(project.warnings ?? [], id: \.self) { warning in
                     Label(warning, systemImage: "exclamationmark.triangle")
                         .font(TramaTheme.font)
@@ -180,6 +184,32 @@ struct DashboardView: View {
             }
         }
         .projectCard()
+    }
+}
+
+struct LocalCommandDetails: View {
+    let commands: LocalCommands
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Label("Run and test locally", systemImage: "terminal")
+                .font(TramaTheme.emphasis)
+            command("Setup", commands.setupCommand)
+            command("Run", commands.runCommand)
+            command("Open", commands.runURL)
+            command("Tests", commands.testCommand)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func command(_ label: String, _ value: String?) -> some View {
+        if let value {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label).foregroundStyle(TramaTheme.muted)
+                Text(verbatim: value).font(TramaTheme.font).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }
 

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io/fs"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,9 +19,10 @@ import (
 )
 
 var (
-	ErrNotRepository  = errors.New("not a Git working tree")
-	ErrUnknownProject = errors.New("unknown project")
-	ErrInvalidPath    = errors.New("invalid project path")
+	ErrNotRepository   = errors.New("not a Git working tree")
+	ErrUnknownProject  = errors.New("unknown project")
+	ErrInvalidPath     = errors.New("invalid project path")
+	ErrProjectNotEmpty = errors.New("project folder is not empty")
 )
 
 type Commit struct {
@@ -59,6 +61,42 @@ type Project struct {
 func (p *Project) ID() string { return p.id }
 
 func (p *Project) RepositoryKey() string { return p.commonDir }
+
+func (s *Service) Create(ctx context.Context, directory string) (Snapshot, error) {
+	if !filepath.IsAbs(directory) {
+		return Snapshot{}, ErrInvalidPath
+	}
+	if err := os.Mkdir(directory, 0755); err != nil && !errors.Is(err, os.ErrExist) {
+		return Snapshot{}, err
+	}
+	directory, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	if len(entries) != 0 {
+		return Snapshot{}, ErrProjectNotEmpty
+	}
+	// Reserve the Git directory so concurrent creation requests cannot reinitialize it.
+	gitDir := filepath.Join(directory, ".git")
+	if err := os.Mkdir(gitDir, 0755); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return Snapshot{}, ErrProjectNotEmpty
+		}
+		return Snapshot{}, err
+	}
+	if _, err := git(ctx, directory, "init", "--template="); err != nil {
+		return Snapshot{}, errors.Join(err, os.RemoveAll(gitDir))
+	}
+	// Tasks need a base commit even when the new working tree has no files.
+	if _, err := git(ctx, directory, "-c", "core.hooksPath=/dev/null", "commit", "--allow-empty", "--only", "--no-gpg-sign", "-m", "Initial commit"); err != nil {
+		log.Printf("initial project commit: %v", err)
+	}
+	return s.Open(ctx, directory)
+}
 
 func (s *Service) Open(ctx context.Context, directory string) (Snapshot, error) {
 	if !filepath.IsAbs(directory) {

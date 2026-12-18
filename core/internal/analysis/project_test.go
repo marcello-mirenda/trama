@@ -54,20 +54,31 @@ func TestLoadMarkdownLimits(t *testing.T) {
 	}
 }
 
-func TestPreviewRecipeAllowlist(t *testing.T) {
+func TestLocalCommands(t *testing.T) {
 	for _, tt := range []struct {
-		files []string
-		want  string
+		name                   string
+		files                  map[string]string
+		preview, test, address string
 	}{
-		{[]string{"scripts/build-app.sh"}, AppBuild},
-		{[]string{"package.json", "package-lock.json"}, WebBuild},
-		{[]string{"package.json"}, ""},
-		{[]string{"index.html"}, StaticSite},
-		{[]string{"preview.sh"}, ""},
+		{"macOS", map[string]string{"scripts/build-app.sh": "", "core/go.mod": "module x"}, AppBuild, "cd 'core' && go test ./...", ""},
+		{"npm build", map[string]string{"package.json": `{"scripts":{"build":"vite build"}}`, "package-lock.json": "{}"}, "npm ci && npm run build", "", ""},
+		{"npm without a lock", map[string]string{"package.json": `{"scripts":{"build":"vite build"}}`}, "npm install --no-package-lock && npm run build", "", ""},
+		{"Vite", map[string]string{"web/package.json": `{"scripts":{"dev":"vite","test":"vitest run"}}`, "web/pnpm-lock.yaml": ""}, "cd 'web' && pnpm install --frozen-lockfile && pnpm run dev --host 127.0.0.1 --port $TRAMA_PORT --strictPort", "cd 'web' && pnpm install --frozen-lockfile && CI=1 pnpm run test", "http://127.0.0.1:5173/"},
+		{"static", map[string]string{"index.html": ""}, "Preview index.html", "", ""},
+		{"unknown", map[string]string{"preview.sh": ""}, "", "", ""},
+		{"documented Makefile", map[string]string{"Makefile": "run:\n\techo serve\ntest:\n\techo test\n", "README.md": "Open http://localhost:9000/"}, "make run", "make test", "http://127.0.0.1:9000/"},
+		{"Go web server", map[string]string{"go.mod": "module web", "main.go": "package main\nimport (\"flag\"; \"net/http\")\nfunc main(){ addr:=flag.String(\"addr\",\"127.0.0.1:8080\",\"address\"); flag.Parse(); server:= &http.Server{Addr:*addr}; server.ListenAndServe() }"}, "go run . -addr 127.0.0.1:$TRAMA_PORT", "go test ./...", "http://127.0.0.1:8080/"},
+		{"Go CLI", map[string]string{"go.mod": "module cli", "main.go": "package main\nfunc main(){}"}, "", "go test ./...", ""},
 	} {
-		manifest := func() (string, error) { return `{"scripts":{"build":"vite build"}}`, nil }
-		if got := detectBuild(tt.files, manifest); got != tt.want {
-			t.Errorf("files %v: got %q, want %q", tt.files, got, tt.want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			var names []string
+			for name := range tt.files {
+				names = append(names, name)
+			}
+			got := detectCommands(names, func(name string) (string, error) { return tt.files[name], nil })
+			if got.Preview.Command != tt.preview || got.TestCommand != tt.test || got.RunURL != tt.address {
+				t.Fatalf("unexpected commands: %+v", got)
+			}
+		})
 	}
 }

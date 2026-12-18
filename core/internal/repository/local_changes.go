@@ -244,10 +244,17 @@ func (p *Project) UpdateLocalChanges(ctx context.Context, action LocalAction) er
 		if message == "" || len(message) > MaxCommitMessage || strings.ContainsRune(message, 0) {
 			return ErrInvalidCommitMessage
 		}
-		if !changes.HasStaged {
-			return ErrMissingLocalChange
-		}
 		args = []string{"commit", "--message", message}
+		if !changes.HasStaged {
+			head, err := p.refCommit(ctx, "HEAD")
+			if err != nil {
+				return err
+			}
+			if head != "" || changes.Dirty {
+				return ErrMissingLocalChange
+			}
+			args = append(args, "--allow-empty")
+		}
 	case "stash":
 		if !changes.Dirty {
 			return nil

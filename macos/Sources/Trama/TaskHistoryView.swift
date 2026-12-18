@@ -243,6 +243,10 @@ struct TaskDetails: View {
             }
             .projectCard()
 
+            if let commands = task.localCommands, !commands.isEmpty {
+                LocalCommandDetails(commands: commands).projectCard()
+            }
+
             if showsTests {
                 VerificationDetails(verification: task.verification, revision: task.revision)
                     .projectCard()

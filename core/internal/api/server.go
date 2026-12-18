@@ -35,6 +35,7 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	s := server{repositories: repository.NewService(), goals: goal.New(runner, dataRoot), dataRoot: dataRoot}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/projects/open", s.openProject)
+	mux.HandleFunc("POST /v1/projects/create", s.openProject)
 	mux.HandleFunc("GET /v1/projects/{id}", s.project)
 	mux.HandleFunc("POST /v1/projects/{id}/analysis", s.project)
 	mux.HandleFunc("GET /v1/projects/{id}/changes", s.localChanges)
@@ -61,6 +62,7 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("POST /v1/goals/{id}/discard", s.discardGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/revise", s.reviseGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/preview", s.previewGoal)
+	mux.HandleFunc("DELETE /v1/goals/{id}/preview", s.stopPreview)
 	mux.HandleFunc("POST /v1/goals/{id}/verify", s.verifyGoal)
 	authenticated := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -82,7 +84,11 @@ func (s server) openProject(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, 64*1024, &request) {
 		return
 	}
-	project, err := s.repositories.Open(r.Context(), request.Path)
+	open := s.repositories.Open
+	if r.URL.Path == "/v1/projects/create" {
+		open = s.repositories.Create
+	}
+	project, err := open(r.Context(), request.Path)
 	if err != nil {
 		respond(w, nil, err)
 		return
@@ -111,13 +117,17 @@ func (s server) project(w http.ResponseWriter, r *http.Request) {
 
 type projectResponse struct {
 	repository.Snapshot
-	Analysis *analysis.Report `json:"analysis,omitempty"`
-	Tasks    []goal.Info      `json:"tasks"`
-	Warnings []string         `json:"warnings,omitempty"`
+	Analysis      *analysis.Report       `json:"analysis,omitempty"`
+	LocalCommands analysis.LocalCommands `json:"localCommands"`
+	Tasks         []goal.Info            `json:"tasks"`
+	Warnings      []string               `json:"warnings,omitempty"`
 }
 
 func (s server) writeProject(w http.ResponseWriter, project *repository.Project, snapshot repository.Snapshot, regenerate bool) {
-	response := projectResponse{Snapshot: snapshot}
+	response := projectResponse{Snapshot: snapshot, LocalCommands: analysis.ProjectCommands(project, snapshot)}
+	if snapshot.Commits != nil && len(snapshot.Commits) == 0 {
+		response.Warnings = append(response.Warnings, "Create the first commit in Local Changes before starting a task.")
+	}
 	loadAnalysis := analysis.Load
 	if regenerate {
 		loadAnalysis = analysis.Regenerate
@@ -235,10 +245,12 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusConflict, err.Error())
 	case errors.Is(err, repository.ErrInvalidPath):
 		problem(w, http.StatusBadRequest, "The path is invalid.")
+	case errors.Is(err, repository.ErrProjectNotEmpty):
+		problem(w, http.StatusConflict, "Choose an empty folder for the new project.")
 	case errors.Is(err, repository.ErrNotRepository):
 		problem(w, http.StatusUnprocessableEntity, "Select a folder inside an accessible Git worktree.")
 	case errors.Is(err, exec.ErrNotFound):
-		problem(w, http.StatusServiceUnavailable, "Git is unavailable. Install Git to open a project.")
+		problem(w, http.StatusServiceUnavailable, "Git is unavailable. Install Git to open or create a project.")
 	case errors.Is(err, repository.ErrUnknownProject):
 		problem(w, http.StatusNotFound, "Reopen the project to continue.")
 	case errors.Is(err, fs.ErrNotExist):
@@ -263,6 +275,8 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusBadRequest, "Enter a test command of up to 4,096 bytes.")
 	case errors.Is(err, goal.ErrPreviewUnavailable):
 		problem(w, http.StatusUnprocessableEntity, "Trama found no local preview recipe in this revision.")
+	case errors.Is(err, goal.ErrInvalidPreview):
+		problem(w, http.StatusBadRequest, "Enter a start command and a loopback HTTP URL with an explicit port, such as http://127.0.0.1:8080/.")
 	case errors.Is(err, goal.ErrConfirmTests):
 		problem(w, http.StatusConflict, "Confirm that you want to accept the proposal with failing tests.")
 	case errors.Is(err, goal.ErrUnknownGoal):

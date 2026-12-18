@@ -1,7 +1,6 @@
 package analysis
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -110,15 +109,6 @@ func summarize(project *repository.Project, snapshot repository.Snapshot) string
 	var report strings.Builder
 	readmeContent := readmeDetails(project, readme, snapshot.Files)
 	fmt.Fprintf(&report, "# %s\n\n## Overview\n\n", singleLine(filepath.Base(snapshot.Root)))
-	if cmd := detectBuild(snapshot.Files, func() (string, error) {
-		if project == nil {
-			return "", repository.ErrUnsupportedFile
-		}
-		doc, err := project.ReadFile("package.json")
-		return doc.Content, err
-	}); cmd != "" {
-		fmt.Fprintln(&report, buildPrefix+code(cmd))
-	}
 	if readme != "" {
 		fmt.Fprintf(&report, "- **README** · %s", code(readme))
 		if readmeContent.intro != "" {
@@ -140,6 +130,22 @@ func summarize(project *repository.Project, snapshot repository.Snapshot) string
 	if len(snapshot.Commits) > 0 {
 		commit := snapshot.Commits[0]
 		fmt.Fprintf(&report, "- **Latest commit** · %s · %s\n", code(commit.Hash[:min(8, len(commit.Hash))]), code(commit.Subject))
+	}
+
+	commands := ProjectCommands(project, snapshot)
+	if commands.RunCommand != "" || commands.TestCommand != "" || commands.Preview.Kind != "" {
+		report.WriteString("\n## Run and test locally\n\n")
+		for _, item := range []struct{ label, value string }{
+			{"Setup", commands.SetupCommand}, {"Run", commands.RunCommand}, {"Open", commands.RunURL},
+			{"Tests", commands.TestCommand}, {"Local preview", commands.Preview.Command},
+		} {
+			if item.value != "" {
+				fmt.Fprintf(&report, "- **%s** · %s\n", item.label, code(item.value))
+			}
+		}
+		if strings.Contains(commands.Preview.Command, Port) {
+			report.WriteString("Trama chooses an available loopback port when preparing a task preview.\n")
+		}
 	}
 
 	report.WriteString("\n## Structure and entry points\n\n")
@@ -507,41 +513,4 @@ func abbreviate(value string, limit int) string {
 		limit--
 	}
 	return value
-}
-
-const (
-	AppBuild    = "./scripts/build-app.sh"
-	WebBuild    = "npm ci && npm run build"
-	StaticSite  = "Preview index.html"
-	buildPrefix = "- **Local preview** · "
-)
-
-func PreviewCommand(ctx context.Context, worktree *repository.Worktree, revision string) (string, error) {
-	files, err := worktree.TreeFiles(ctx, revision, "scripts/build-app.sh", "package.json", "package-lock.json", "index.html")
-	if err != nil {
-		return "", err
-	}
-	return detectBuild(files, func() (string, error) {
-		return worktree.ReadTreeFile(ctx, revision, "package.json")
-	}), nil
-}
-
-func detectBuild(files []string, manifest func() (string, error)) string {
-	if slices.Contains(files, "scripts/build-app.sh") {
-		return AppBuild
-	}
-	if slices.Contains(files, "package.json") {
-		if slices.Contains(files, "package-lock.json") {
-			content, err := manifest()
-			var pkg struct{ Scripts map[string]string }
-			if err == nil && json.Unmarshal([]byte(content), &pkg) == nil && strings.TrimSpace(pkg.Scripts["build"]) != "" {
-				return WebBuild
-			}
-		}
-		return ""
-	}
-	if slices.Contains(files, "index.html") {
-		return StaticSite
-	}
-	return ""
 }

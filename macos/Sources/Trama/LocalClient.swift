@@ -17,8 +17,18 @@ struct ProjectSnapshot: Decodable {
     let commits: [GitCommit]?
     let proposals: [GitProposalBranch]?
     let analysis: ProjectAnalysis?
+    let localCommands: LocalCommands?
     let tasks: [GoalInfo]
     let warnings: [String]?
+}
+
+struct LocalCommands: Decodable, Equatable {
+    let setupCommand: String?
+    let runCommand: String?
+    let runURL: String?
+    let testCommand: String?
+
+    var isEmpty: Bool { setupCommand == nil && runCommand == nil && runURL == nil && testCommand == nil }
 }
 
 struct GitProposalBranch: Decodable, Identifiable {
@@ -158,6 +168,10 @@ struct LocalClient {
         try await request("POST", "/v1/projects/open", body: JSONEncoder().encode(["path": path]))
     }
 
+    func createProject(at path: String) async throws -> ProjectSnapshot {
+        try await request("POST", "/v1/projects/create", body: JSONEncoder().encode(["path": path]))
+    }
+
     func project(id: String) async throws -> ProjectSnapshot {
         try await request("GET", "/v1/projects/\(id)")
     }
@@ -243,9 +257,16 @@ struct LocalClient {
         return try await request("POST", "/v1/goals/\(goal)/revise", body: body)
     }
 
-    func preview(goal: String, revision: String) async throws -> GoalInfo {
-        let body = try JSONEncoder().encode(["revision": revision])
+    func preview(goal: String, revision: String, command: String? = nil, address: String? = nil) async throws -> GoalInfo {
+        var parameters = ["revision": revision]
+        parameters["command"] = command
+        parameters["url"] = address
+        let body = try JSONEncoder().encode(parameters)
         return try await request("POST", "/v1/goals/\(goal)/preview", body: body, timeout: 115)
+    }
+
+    func stopPreview(goal: String) async throws -> GoalInfo {
+        try await request("DELETE", "/v1/goals/\(goal)/preview")
     }
 
     func discard(goal: String) async throws -> GoalInfo {

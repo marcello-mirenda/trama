@@ -5,6 +5,7 @@ import SwiftUI
 final class Workspace: ObservableObject {
     enum Action {
         case chooseProject
+        case createProject
         case openFile(String)
         case createSkill(String)
     }
@@ -71,12 +72,18 @@ final class Workspace: ObservableObject {
     func perform(_ action: Action) {
         pendingAction = nil
         switch action {
-        case .chooseProject:
+        case .chooseProject, .createProject:
+            let creating: Bool
+            if case .createProject = action { creating = true } else { creating = false }
             let picker = NSOpenPanel()
             picker.canChooseFiles = false
             picker.canChooseDirectories = true
             picker.allowsMultipleSelection = false
-            picker.prompt = "Open Project"
+            picker.prompt = creating ? "Create Project" : "Open Project"
+            if creating {
+                picker.canCreateDirectories = true
+                picker.message = "Choose or create an empty folder for your new Git project."
+            }
             guard picker.runModal() == .OK, let url = picker.url else { return }
             run {
                 if self.daemon?.isRunning != true {
@@ -87,7 +94,8 @@ final class Workspace: ObservableObject {
                     self.setGoal(nil)
                 }
                 guard let client = self.daemon?.client else { throw LocalError.unavailable }
-                self.updateProject(try await client.openProject(at: url.path))
+                let project = try await creating ? client.createProject(at: url.path) : client.openProject(at: url.path)
+                self.updateProject(project)
                 self.setDocument(nil, path: nil)
             }
         case let .createSkill(path):
@@ -327,14 +335,20 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func buildPreview() {
-        guard !busy, let goal, let proposal, proposal.previewCommand != nil, let client = daemon?.client else { return }
+    func buildPreview(command: String? = nil, address: String? = nil) {
+        guard !busy, let goal, let proposal, let client = daemon?.client,
+              proposal.previewCommand != nil || command != nil else { return }
         buildingPreview = true
         runGoal {
             defer { self.buildingPreview = false }
-            let result = try await client.preview(goal: goal.id, revision: proposal.revision)
+            let result = try await client.preview(goal: goal.id, revision: proposal.revision, command: command, address: address)
             self.mergeGoal(result)
         }
+    }
+
+    func stopPreview() {
+        guard !busy, let goal, let client = daemon?.client else { return }
+        runGoal { self.mergeGoal(try await client.stopPreview(goal: goal.id)) }
     }
 
     func openPreview(_ url: URL) {
@@ -500,7 +514,7 @@ final class Workspace: ObservableObject {
     }
 
     private func monitorTask(_ task: GoalInfo) {
-        if task.state != .running {
+        if !task.needsMonitoring {
             goalMonitors.removeValue(forKey: task.id)?.cancel()
             return
         }
@@ -516,7 +530,7 @@ final class Workspace: ObservableObject {
                         if self.goal?.id == latest.id, latest.state == .review, self.proposal == nil {
                             self.refreshProposal()
                         }
-                        return
+                        if !latest.needsMonitoring { return }
                     }
                 } catch {
                     guard !Task.isCancelled, let self, self.project?.id == task.projectId else { return }
@@ -538,6 +552,7 @@ final class Workspace: ObservableObject {
         guard var current = goal else { return }
         current.revision = proposal.revision
         current.files = proposal.files.map { TaskFile(path: $0.path, status: $0.status) }
+        current.localCommands = proposal.localCommands
         goal = current
         updateTask(current)
     }

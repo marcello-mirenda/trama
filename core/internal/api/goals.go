@@ -177,10 +177,17 @@ func (s server) reviseGoal(w http.ResponseWriter, r *http.Request) {
 func (s server) previewGoal(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Revision string `json:"revision"`
+		Command  string `json:"command"`
+		URL      string `json:"url"`
 	}
-	if !decode(w, r, 1024, &req) {
+	if !decode(w, r, 6*goal.MaxPromptBytes+8192, &req) {
 		return
 	}
-	info, err := s.goals.Preview(r.Context(), r.PathValue("id"), req.Revision)
+	info, err := s.goals.Preview(r.Context(), r.PathValue("id"), req.Revision, req.Command, req.URL)
+	respond(w, info, err)
+}
+
+func (s server) stopPreview(w http.ResponseWriter, r *http.Request) {
+	info, err := s.goals.StopPreview(r.PathValue("id"))
 	respond(w, info, err)
 }

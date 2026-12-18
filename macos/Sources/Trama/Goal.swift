@@ -54,6 +54,7 @@ struct GoalInfo: Decodable, Identifiable {
     let updatedAt: Int64
     var revision: String?
     var files: [TaskFile]?
+    var localCommands: LocalCommands?
     let feedback: [ReviewRound]?
     let previewURL: URL?
     let build: Verification?
@@ -61,6 +62,8 @@ struct GoalInfo: Decodable, Identifiable {
     let activity: [GoalActivity]?
     let liveActivity: String?
     let stopRequested: Bool?
+
+    var needsMonitoring: Bool { state == .running || (state == .review && previewURL?.isFileURL == false) }
 
     var statusLabel: String {
         if state == .running && stopRequested == true { return "Stopping" }
@@ -194,6 +197,7 @@ struct Proposal: Decodable {
     let revision: String
     let files: [ChangedFile]
     let previewCommand: String?
+    let localCommands: LocalCommands?
 }
 
 struct ChangedFile: Decodable, Identifiable {

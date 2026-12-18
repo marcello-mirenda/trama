@@ -40,38 +40,40 @@ type ReviewRound struct {
 
 type ReviewResult struct {
 	repository.Proposal
-	PreviewCommand string `json:"previewCommand,omitempty"`
+	PreviewCommand string                 `json:"previewCommand,omitempty"`
+	LocalCommands  analysis.LocalCommands `json:"localCommands"`
 }
 
 type Info struct {
-	Feedback       []ReviewRound   `json:"feedback,omitempty"`
-	PreviewCommand string          `json:"previewCommand,omitempty"`
-	Build          *Verification   `json:"build,omitempty"`
-	PreviewURL     string          `json:"previewURL,omitempty"`
-	ID             string          `json:"id"`
-	ProjectID      string          `json:"projectId"`
-	AgentID        string          `json:"agentId,omitempty"`
-	SkillID        string          `json:"skillId,omitempty"`
-	Prompt         string          `json:"prompt"`
-	Clarifications []Clarification `json:"clarifications,omitempty"`
-	Branch         string          `json:"branch"`
-	WorktreePath   string          `json:"worktreePath,omitempty"`
-	BaseCommit     string          `json:"baseCommit"`
-	State          string          `json:"state"`
-	Outcome        string          `json:"outcome"`
-	Summary        string          `json:"summary"`
-	Commit         string          `json:"commit,omitempty"`
-	ProposalBranch string          `json:"proposalBranch,omitempty"`
-	MergeCommit    string          `json:"mergeCommit,omitempty"`
-	Revision       string          `json:"revision,omitempty"`
-	Warning        string          `json:"warning,omitempty"`
-	CreatedAt      int64           `json:"createdAt"`
-	UpdatedAt      int64           `json:"updatedAt"`
-	Files          []File          `json:"files,omitempty"`
-	Verification   *Verification   `json:"verification,omitempty"`
-	Activity       []Activity      `json:"activity,omitempty"`
-	LiveActivity   string          `json:"liveActivity,omitempty"`
-	StopRequested  bool            `json:"stopRequested,omitempty"`
+	Feedback       []ReviewRound           `json:"feedback,omitempty"`
+	PreviewCommand string                  `json:"previewCommand,omitempty"`
+	LocalCommands  *analysis.LocalCommands `json:"localCommands,omitempty"`
+	Build          *Verification           `json:"build,omitempty"`
+	PreviewURL     string                  `json:"previewURL,omitempty"`
+	ID             string                  `json:"id"`
+	ProjectID      string                  `json:"projectId"`
+	AgentID        string                  `json:"agentId,omitempty"`
+	SkillID        string                  `json:"skillId,omitempty"`
+	Prompt         string                  `json:"prompt"`
+	Clarifications []Clarification         `json:"clarifications,omitempty"`
+	Branch         string                  `json:"branch"`
+	WorktreePath   string                  `json:"worktreePath,omitempty"`
+	BaseCommit     string                  `json:"baseCommit"`
+	State          string                  `json:"state"`
+	Outcome        string                  `json:"outcome"`
+	Summary        string                  `json:"summary"`
+	Commit         string                  `json:"commit,omitempty"`
+	ProposalBranch string                  `json:"proposalBranch,omitempty"`
+	MergeCommit    string                  `json:"mergeCommit,omitempty"`
+	Revision       string                  `json:"revision,omitempty"`
+	Warning        string                  `json:"warning,omitempty"`
+	CreatedAt      int64                   `json:"createdAt"`
+	UpdatedAt      int64                   `json:"updatedAt"`
+	Files          []File                  `json:"files,omitempty"`
+	Verification   *Verification           `json:"verification,omitempty"`
+	Activity       []Activity              `json:"activity,omitempty"`
+	LiveActivity   string                  `json:"liveActivity,omitempty"`
+	StopRequested  bool                    `json:"stopRequested,omitempty"`
 }
 
 type Agent struct {
@@ -122,16 +124,18 @@ const (
 )
 
 type execution struct {
-	runner      Runner
-	previewDir  string
-	closeServer func()
-	mu          sync.Mutex
-	info        Info
-	worktree    *repository.Worktree
-	key         string
-	reviewed    string
-	stop        context.CancelFunc
-	nextEvent   int
+	runner         Runner
+	previewDir     string
+	closeServer    func()
+	previewRecipe  analysis.PreviewRecipe
+	previewProcess *previewProcess
+	mu             sync.Mutex
+	info           Info
+	worktree       *repository.Worktree
+	key            string
+	reviewed       string
+	stop           context.CancelFunc
+	nextEvent      int
 }
 
 type Service struct {
@@ -327,6 +331,7 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner, restarti
 	// Keep the affected paths available for comparing concurrent proposals before opening their diffs.
 	if changes, err := g.worktree.Changes(s.runContext); err == nil {
 		g.info.setFiles(changes)
+		g.detectLocalCommands(s.runContext, changes.Revision)
 	} else if s.runContext.Err() == nil {
 		log.Printf("list task changes: %v", err)
 	}
@@ -436,15 +441,22 @@ func (s *Service) Review(ctx context.Context, id string) (ReviewResult, error) {
 		}
 		g.info.Build = nil
 	}
-	command, previewErr := analysis.PreviewCommand(ctx, g.worktree, proposal.Revision)
-	if previewErr != nil {
-		log.Printf("detect preview for %s: %v", id, previewErr)
-	}
-	g.info.PreviewCommand = command
+	commands := g.detectLocalCommands(ctx, proposal.Revision)
 	g.info.setFiles(proposal)
 	g.reviewed = proposal.Revision
 	s.record(&g.info)
-	return ReviewResult{Proposal: proposal, PreviewCommand: command}, nil
+	return ReviewResult{Proposal: proposal, PreviewCommand: commands.Preview.Command, LocalCommands: commands}, nil
+}
+
+func (g *execution) detectLocalCommands(ctx context.Context, revision string) analysis.LocalCommands {
+	commands, err := analysis.ReviewedCommands(ctx, g.worktree, revision)
+	if err != nil {
+		log.Printf("detect local commands for %s: %v", g.info.ID, err)
+	}
+	g.previewRecipe = commands.Preview
+	g.info.PreviewCommand = commands.Preview.Command
+	g.info.LocalCommands = &commands
+	return commands
 }
 
 func (info *Info) setFiles(proposal repository.Proposal) {
@@ -647,6 +659,8 @@ func (s *Service) rerun(g *execution, message string) (Info, error) {
 	g.info.Verification = nil
 	g.info.Build = nil
 	g.info.PreviewCommand = ""
+	g.info.LocalCommands = nil
+	g.previewRecipe = analysis.PreviewRecipe{}
 	g.info.StopRequested = false
 	// CLI item identifiers are local to a single agent invocation.
 	g.info.Activity = slices.Clone(g.info.Activity)

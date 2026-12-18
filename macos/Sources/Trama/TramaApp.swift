@@ -32,6 +32,9 @@ struct TramaApp: App {
                 .pickerStyle(.menu)
             }
             CommandGroup(replacing: .newItem) {
+                Button("New Project…") { workspace.request(.createProject) }
+                    .keyboardShortcut("n")
+                    .disabled(workspace.busy)
                 Button("Open Project…") { workspace.request(.chooseProject) }
                     .keyboardShortcut("o")
                     .disabled(workspace.busy)

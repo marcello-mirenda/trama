@@ -14,9 +14,13 @@ import (
 	"trama/core/internal/analysis"
 )
 
-var ErrPreviewUnavailable = errors.New("no preview recipe for this revision")
+var (
+	ErrPreviewUnavailable = errors.New("no preview recipe for this revision")
+	ErrInvalidPreview     = errors.New("invalid preview command or URL")
+)
 
 func (g *execution) clearPreview() error {
+	g.previewProcess = nil
 	if g.closeServer != nil {
 		g.closeServer()
 		g.closeServer = nil
@@ -31,7 +35,7 @@ func (g *execution) clearPreview() error {
 	return nil
 }
 
-func (s *Service) Preview(ctx context.Context, id, revision string) (Info, error) {
+func (s *Service) Preview(ctx context.Context, id, revision, command, address string) (Info, error) {
 	g, err := s.lookup(id)
 	if err != nil {
 		return Info{}, err
@@ -41,8 +45,19 @@ func (s *Service) Preview(ctx context.Context, id, revision string) (Info, error
 	if err := g.checkRevision(ctx, revision); err != nil {
 		return Info{}, err
 	}
-	cmd := g.info.PreviewCommand
-	if cmd == "" {
+	recipe := g.previewRecipe
+	if command != "" || address != "" {
+		command = strings.TrimSpace(command)
+		if command == "" || len(command) > MaxPromptBytes || strings.ContainsRune(command, 0) {
+			return Info{}, ErrInvalidPreview
+		}
+		address, err = loopbackURL(address)
+		if err != nil {
+			return Info{}, err
+		}
+		recipe = analysis.PreviewRecipe{Kind: analysis.PreviewServer, Command: command, URL: address}
+	}
+	if recipe.Kind == "" {
 		return Info{}, ErrPreviewUnavailable
 	}
 	if err := g.clearPreview(); err != nil {
@@ -56,14 +71,18 @@ func (s *Service) Preview(ctx context.Context, id, revision string) (Info, error
 	if err := g.worktree.ExportReviewed(ctx, dir); err != nil {
 		return Info{}, errors.Join(err, g.clearPreview())
 	}
-	result := Verification{Command: cmd, Revision: revision, Status: passed, FinishedAt: time.Now().UnixMilli()}
-	if cmd != analysis.StaticSite {
-		result = verify(ctx, dir, cmd, revision)
-	}
-	if result.Status == passed {
-		if err := g.openPreview(); err != nil {
-			result.Status = "failed"
-			result.Output += "\n" + err.Error()
+	result := Verification{Command: recipe.Command, Revision: revision, Status: passed, FinishedAt: time.Now().UnixMilli()}
+	if recipe.Kind == analysis.PreviewServer {
+		result = s.startPreviewServer(ctx, g, recipe, revision)
+	} else {
+		if recipe.Kind != analysis.PreviewStatic {
+			result = verify(ctx, dir, recipe.Command, revision)
+		}
+		if result.Status == passed {
+			if err := g.openPreview(recipe); err != nil {
+				result.Status = "failed"
+				result.Output += "\n" + err.Error()
+			}
 		}
 	}
 	if result.Status != passed {
@@ -77,17 +96,37 @@ func (s *Service) Preview(ctx context.Context, id, revision string) (Info, error
 	return g.info, nil
 }
 
-func (g *execution) openPreview() error {
-	dir := g.previewDir
-	switch g.info.PreviewCommand {
-	case analysis.AppBuild:
+func (s *Service) StopPreview(id string) (Info, error) {
+	g, err := s.lookup(id)
+	if err != nil {
+		return Info{}, err
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.info.State != inReview {
+		return Info{}, ErrClosedGoal
+	}
+	if err := g.clearPreview(); err != nil {
+		return Info{}, err
+	}
+	g.info.Build = nil
+	g.info.UpdatedAt = time.Now().UnixMilli()
+	s.record(&g.info)
+	return g.info, nil
+}
+
+func (g *execution) openPreview(recipe analysis.PreviewRecipe) error {
+	dir := filepath.Join(g.previewDir, recipe.Directory)
+	switch recipe.Kind {
+	case analysis.PreviewApp:
 		apps, _ := filepath.Glob(filepath.Join(dir, "build", "*.app"))
 		if len(apps) == 0 {
 			return errors.New("Expected an application under build/")
 		}
 		g.info.PreviewURL = (&url.URL{Scheme: "file", Path: apps[0]}).String()
 		return nil
-	case analysis.WebBuild:
+	case analysis.PreviewBuild:
+		buildDir := dir
 		for _, name := range []string{"dist", "build", "out"} {
 			candidate := filepath.Join(dir, name)
 			if info, err := os.Lstat(candidate); err != nil || !info.IsDir() {
@@ -98,7 +137,7 @@ func (g *execution) openPreview() error {
 				break
 			}
 		}
-		if dir == g.previewDir {
+		if dir == buildDir {
 			return errors.New("Expected index.html in dist/, build/ or out/")
 		}
 	}

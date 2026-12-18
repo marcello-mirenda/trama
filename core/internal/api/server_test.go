@@ -12,8 +12,67 @@ import (
 	"strings"
 	"testing"
 
+	"trama/core/internal/goal"
 	"trama/core/internal/repository"
 )
+
+func TestCreateProject(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	config := filepath.Join(home, ".gitconfig")
+	writeFixture(t, config, "[user]\nname = Trama Test\nemail = test@example.test\n[init]\ndefaultBranch = main\n")
+	handler := New("test-token", t.TempDir())
+	t.Cleanup(handler.Close)
+	create := func(path string, status int) *httptest.ResponseRecorder {
+		return goalRequest(t, handler, "POST", "/v1/projects/create", status, map[string]string{"path": path})
+	}
+	root := filepath.Join(t.TempDir(), "New Project")
+	project := responseAs[projectResponse](t, create(root, http.StatusOK))
+	if project.Branch != "main" || project.Dirty || len(project.Files) != 0 || len(project.Commits) != 1 || project.Analysis == nil || project.Tasks == nil || len(project.Tasks) != 0 {
+		t.Fatalf("unexpected new project: %+v", project)
+	}
+	base := project.Commits[0].Hash
+	if project.Commits[0].Subject != "Initial commit" || fixtureGit(t, root, "rev-parse", "HEAD") != base {
+		t.Fatal("new project did not create its initial commit")
+	}
+	create(root, http.StatusConflict)
+	assertOriginal(t, root, base)
+	opened := responseAs[projectResponse](t, goalRequest(t, handler, "POST", "/v1/projects/open", http.StatusOK, map[string]string{"path": root}))
+	if opened.ID != project.ID {
+		t.Fatal("opening the new project returned a different project ID")
+	}
+	task := responseAs[goal.Info](t, goalRequest(t, handler, "POST", "/v1/goals", http.StatusCreated, map[string]string{"projectId": project.ID, "prompt": "Create a first file"}))
+	if task.State != "review" || task.BaseCommit != base || len(task.Files) != 1 {
+		t.Fatalf("could not start a task in the empty project: %+v", task)
+	}
+	goalRequest(t, handler, "POST", "/v1/goals/"+task.ID+"/discard", http.StatusOK, nil)
+
+	nonempty := t.TempDir()
+	writeFixture(t, filepath.Join(nonempty, "existing.txt"), "keep this file")
+	create(nonempty, http.StatusConflict)
+	if _, err := os.Stat(filepath.Join(nonempty, ".git")); !os.IsNotExist(err) {
+		t.Fatalf("creation modified a nonempty directory: %v", err)
+	}
+	create("relative-project", http.StatusBadRequest)
+
+	// An initialized project remains usable even if Git cannot create a commit yet.
+	writeFixture(t, config, "[user]\nuseConfigOnly = true\nname =\nemail =\n[init]\ndefaultBranch = main\n")
+	empty := t.TempDir()
+	withoutIdentity := responseAs[projectResponse](t, create(empty, http.StatusOK))
+	if withoutIdentity.Branch != "main" || withoutIdentity.Commits == nil || len(withoutIdentity.Commits) != 0 || len(withoutIdentity.Warnings) == 0 {
+		t.Fatalf("unexpected project without Git identity: %+v", withoutIdentity)
+	}
+	fixtureGit(t, empty, "config", "user.name", "Trama Test")
+	fixtureGit(t, empty, "config", "user.email", "test@example.test")
+	changesURL := "/v1/projects/" + withoutIdentity.ID + "/changes"
+	goalRequest(t, handler, "POST", changesURL, http.StatusOK, repository.LocalAction{Action: "commit", Message: "First commit"})
+	changes := responseAs[repository.LocalChanges](t, goalRequest(t, handler, "GET", changesURL, http.StatusOK, nil))
+	if !changes.HasHead || changes.Dirty {
+		t.Fatalf("could not create the first empty commit: %+v", changes)
+	}
+	goalRequest(t, handler, "POST", changesURL, http.StatusConflict, repository.LocalAction{Action: "commit", Message: "Another empty commit"})
+}
 
 func TestProjectEditor(t *testing.T) {
 	root := t.TempDir()

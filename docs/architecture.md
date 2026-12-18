@@ -18,6 +18,7 @@ The app starts `tramad` and sends a per-launch random token over a pipe. The dae
 | Operation | Endpoint |
 | --- | --- |
 | Open a repository | `POST /v1/projects/open` |
+| Create a Git project in an empty folder | `POST /v1/projects/create` |
 | Read a project snapshot | `GET /v1/projects/{id}` |
 | Regenerate the project analysis | `POST /v1/projects/{id}/analysis` |
 | Read or save a project file | `GET` or `PUT /v1/projects/{id}/files?path=…` |
@@ -25,12 +26,15 @@ The app starts `tramad` and sends a per-launch random token over a pipe. The dae
 | Start a task | `POST /v1/goals` |
 | Inspect the proposal | `GET /v1/goals/{id}/diff` |
 | Continue the task or build a local preview | POST /v1/goals/{id}/revise with revision and feedback, or POST /v1/goals/{id}/preview with revision |
+| Stop a running preview | `DELETE /v1/goals/{id}/preview` |
 | Stop, restart, test, accept, or discard a task | `POST /v1/goals/{id}/cancel`, `/restart`, `/verify`, `/accept`, or `/discard` |
 | Inspect a proposal branch | `GET /v1/projects/{id}/proposals/{proposal}/diff` |
 | Merge or restore a proposal branch | `POST /v1/projects/{id}/proposals/{proposal}/merge` or `/restore` |
 | Prepare or create a pull request | `GET` or `POST /v1/projects/{id}/proposals/{proposal}/pull-request` |
 
 Project snapshots list tracked regular files and untracked regular files that Git does not ignore. A file `PUT` requires the version read from disk and returns `409` if the content changed. For project skill options, read the selected agent's `skills` list. Include its `skillId` in `POST /v1/goals` to select a skill explicitly. The task response and history carry that ID when a skill was selected in Trama.
+
+Project snapshots and task reviews include `localCommands` with detected setup, run, URL and test instructions. A task's commands are detected from its reviewed Git tree. A web preview runs in an exported copy of that revision, with a managed process and a loopback HTTP address. A preview request can also include a custom `command` and `url` for a foreground local server.
 
 ## Task lifecycle
 

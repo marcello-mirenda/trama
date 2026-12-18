@@ -87,12 +87,15 @@ struct ProjectView: View {
                 }
             } else {
                 ContentUnavailableView {
-                    Label("Open a Git project", systemImage: "folder")
+                    Label("Open or create a Git project", systemImage: "folder")
                 } description: {
                     Text("Explore the project and track objectives, results, and tests.")
                 } actions: {
-                    Button("Choose folder") { workspace.request(.chooseProject) }
+                    Button("Open Project") { workspace.request(.chooseProject) }
                         .buttonStyle(TramaButtonStyle.primary)
+                        .disabled(workspace.busy)
+                    Button("New Project") { workspace.request(.createProject) }
+                        .buttonStyle(TramaButtonStyle.secondary)
                         .disabled(workspace.busy)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -101,8 +104,10 @@ struct ProjectView: View {
         }
         .navigationTitle(workspace.project.map { URL(fileURLWithPath: $0.root).lastPathComponent } ?? "Trama")
         .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button("Open Project", systemImage: "folder.badge.plus") { workspace.request(.chooseProject) }
+            ToolbarItemGroup(placement: .navigation) {
+                Button("Open Project", systemImage: "folder") { workspace.request(.chooseProject) }
+                    .disabled(workspace.busy)
+                Button("New Project", systemImage: "folder.badge.plus") { workspace.request(.createProject) }
                     .disabled(workspace.busy)
             }
             ToolbarItemGroup(placement: .primaryAction) {
