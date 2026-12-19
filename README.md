@@ -1,10 +1,27 @@
 # <img src="docs/trama-icon.png" width="36" height="36" alt=""> Trama
 
-Trama is a native macOS workspace for orchestrating software development with Codex and Claude Code. Investigate a problem, turn the findings into a plan, run independent tasks in parallel, and review the results before integrating them into Git. Objectives, agent activity, documents, feedback and verification results stay with the project.
+Trama is a native macOS workspace for orchestrating software development with Codex and Claude Code. Talk to a project supervisor, delegate independent work to agents, follow their progress, and review the results before integrating changes into Git. Conversations, task history, documents, feedback and verification results stay with the project.
+
+[![Trama Supervisor coordinating two workers and tracking independent subagent reviews](docs/screenshots/supervisor.png)](docs/screenshots/supervisor.png)
 
 ## Work with the supervisor
 
-**Supervisor** is the project's conversation space. Describe the change or question, and the supervisor can clarify the request, delegate work to Codex or Claude Code, and report worker and subagent progress while tasks run. Ask about status, request revisions to reviewed work, or stop and restart a task in the conversation. Open linked tasks for detailed diffs and verification. [Supervisor workflow](docs/using-trama.md#work-with-the-supervisor)
+**Supervisor** is the project's conversation space and the starting point for new work. Choose Codex or Claude Code as the supervisor and describe what you need.
+
+- Ask questions, clarify requirements, and delegate implementation, analysis, planning or review tasks.
+- Follow model choices, worker activity, subagent starts and results, verification checks, and proposals ready for review.
+- Ask for a status update while work is running. Stop or restart a task, or request changes to an existing proposal through the conversation.
+- Open linked tasks for detailed diffs and verification. Unread progress updates appear in the sidebar while you work elsewhere.
+
+Press **Enter** to send a message and **Shift+Enter** to insert a new line. The conversation is saved with each project. [Supervisor workflow](docs/using-trama.md#work-with-the-supervisor)
+
+## Automatic model routing with Jev
+
+Choose Codex or Claude Code and let Jev select a model at runtime based on the task and assignment. Configure a TypeSafe API key once in **Model routing**. The key is stored in the macOS Keychain and shared across projects.
+
+Jev selects models for supervisor replies, brainstorm questions and task executions. Native agents can consult the routing tool before spawning individual subagents. **Activity** records Jev's choices and confidence alongside the model reported by the CLI. Provider defaults are used if routing is unavailable. [Model routing](docs/using-trama.md#automatic-model-routing)
+
+[<img src="docs/screenshots/model-routing.png" width="520" alt="Jev model routing configuration with a configured API key">](docs/screenshots/model-routing.png)
 
 ## From analysis to implementation
 
@@ -24,9 +41,9 @@ The planned tasks and approved documents are saved with the project and restored
 
 ## Development and review
 
-Open a Git project with a clean working tree and choose an agent in **New task**. Every running task uses its own Git worktree. Enable **Brainstorm** to clarify the objective, select a project skill, and let Jev select primary and subagent models at runtime. Add a TypeSafe API key in **Model routing** to enable automatic selection. [Model routing](docs/using-trama.md#automatic-model-routing)
+Open a Git project with a clean working tree and delegate development through **Supervisor** or choose an agent in **New task**. Every running task uses its own Git worktree. Enable **Brainstorm** for questions about the objective and select a committed project skill when it fits the work.
 
-- Follow **Activity**, inspect **Diff**, and annotate individual lines or blocks in **Comments**.
+- Follow **Activity**, inspect **Diff**, compare saved review revisions, and annotate individual lines or blocks in **Comments**.
 - Run the project's verification profile in **Tests**. Use **Preview** to try a supported macOS or web build. [Supported preview recipes](docs/using-trama.md#start-and-review-a-task)
 - Use **Request changes** to iterate with the same agent in the same worktree. When ready, choose **Accept to branch**, then merge the proposal or create a pull request.
 - Manage Codex and Claude Code project skills in **Skills**. The Review Go Changes skill delegates correctness and test coverage to two independent Codex subagents. [Skills and subagents](docs/skills.md)
@@ -35,38 +52,42 @@ Choose **Light** or **Black** under **View → Theme**. Trama remembers your cho
 
 ## Screenshots
 
-The screenshots show **Config Lab**, a demo Git project with a Go configuration loader and a web status page. The example workflow investigates failed reloads, plans a fix and regression tests, then reviews the implementation.
+These screenshots use the current Trama interface with **Config Lab**, a sample Git project containing a Go configuration loader and a web status page. The example conversation delegates a reload fix and documentation, follows the reviewers, and inspects the proposed changes.
 
-| Project overview | Documents |
+| Supervisor status update | Project overview |
 | --- | --- |
-| [![Config Lab overview with local commands, verification checks and an active development task](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Project document library showing an approved configuration reload analysis](docs/screenshots/documents.png)](docs/screenshots/documents.png) |
+| [![Supervisor answering a status question while workers continue independently](docs/screenshots/supervisor-progress.png)](docs/screenshots/supervisor-progress.png) | [![Config Lab overview with local commands, verification checks and a development task in review](docs/screenshots/overview.png)](docs/screenshots/overview.png) |
 
-| Planning | Planned tasks |
+| Documents | Planning |
 | --- | --- |
-| [![Approved implementation plan with a Create all tasks action and explicit prerequisites](docs/screenshots/planning-result.png)](docs/screenshots/planning-result.png) | [![Planned task list with a blocked review, its prerequisite and a Start ready action](docs/screenshots/planned-tasks.png)](docs/screenshots/planned-tasks.png) |
+| [![Project document library showing the approved reload implementation plan](docs/screenshots/documents.png)](docs/screenshots/documents.png) | [![Approved implementation plan with a Create all tasks action and explicit prerequisites](docs/screenshots/planning-result.png)](docs/screenshots/planning-result.png) |
 
-| Analysis review | Review findings |
+| Planned tasks | Analysis review |
 | --- | --- |
-| [![Analysis report ready for approval](docs/screenshots/analysis-result.png)](docs/screenshots/analysis-result.png) | [![Approved review with severity, code reference and Create task action](docs/screenshots/review-finding.png)](docs/screenshots/review-finding.png) |
+| [![Planned task list with a blocked review, its prerequisite and a Start ready action](docs/screenshots/planned-tasks.png)](docs/screenshots/planned-tasks.png) | [![Analysis report ready for approval](docs/screenshots/analysis-result.png)](docs/screenshots/analysis-result.png) |
 
-| Task history | Analysis task setup |
+| Review findings | Task history |
 | --- | --- |
-| [![Linked project task history with filtered views and a development task in review](docs/screenshots/tasks.png)](docs/screenshots/tasks.png) | [![New task form with Analysis selected as the task type](docs/screenshots/new-task-analysis.png)](docs/screenshots/new-task-analysis.png) |
+| [![Approved review with severity, code reference and Create task action](docs/screenshots/review-finding.png)](docs/screenshots/review-finding.png) | [![Linked project task history with filtered views and a development task in review](docs/screenshots/tasks.png)](docs/screenshots/tasks.png) |
 
 <details>
 <summary>Task setup and review</summary>
 
-| New task | Brainstorm |
+| Analysis task setup | Development task setup |
 | --- | --- |
-| [![New task form with Codex, Review Go Changes, and Brainstorm enabled](docs/screenshots/new-task-skill.png)](docs/screenshots/new-task-skill.png) | [![Brainstorm questions about configuration reload behavior](docs/screenshots/brainstorm.png)](docs/screenshots/brainstorm.png) |
+| [![New task form with Analysis selected as the task type](docs/screenshots/new-task-analysis.png)](docs/screenshots/new-task-analysis.png) | [![New task form with Codex, automatic Jev routing, Review Go Changes and Brainstorm enabled](docs/screenshots/new-task-skill.png)](docs/screenshots/new-task-skill.png) |
 
-| Activity | Summary |
+| Brainstorm | Activity |
 | --- | --- |
-| [![Codex activity with file changes and two reviewers showing their status](docs/screenshots/multiagent-activity.png)](docs/screenshots/multiagent-activity.png) | [![Task review summary with the objective, result, and changed files](docs/screenshots/review-summary.png)](docs/screenshots/review-summary.png) |
+| [![Brainstorm questions about configuration reload behavior](docs/screenshots/brainstorm.png)](docs/screenshots/brainstorm.png) | [![Codex activity showing Jev decisions, confidence and individually selected reviewer models](docs/screenshots/multiagent-activity.png)](docs/screenshots/multiagent-activity.png) |
 
-| Diff | Tests |
+| Summary | Full proposal diff |
 | --- | --- |
-| [![Review diff showing that a failed reload returns the current configuration](docs/screenshots/review-diff.png)](docs/screenshots/review-diff.png) | [![Tests tab showing a passing Go regression test for the reviewed revision](docs/screenshots/review-tests.png)](docs/screenshots/review-tests.png) |
+| [![Task review summary with the objective, result, and changed files](docs/screenshots/review-summary.png)](docs/screenshots/review-summary.png) | [![Review diff showing that a failed reload returns the current configuration](docs/screenshots/review-diff.png)](docs/screenshots/review-diff.png) |
+
+| Compare review revisions | Tests |
+| --- | --- |
+| [![Comparison of two saved review revisions showing the validation change](docs/screenshots/review-revisions.png)](docs/screenshots/review-revisions.png) | [![Tests tab showing passing Go checks for the reviewed revision](docs/screenshots/review-tests.png)](docs/screenshots/review-tests.png) |
 
 | Comments | Preview |
 | --- | --- |
