@@ -12,8 +12,7 @@ struct ProjectView: View {
     @State private var showsProjectFiles = false
     @State private var showsLocalChanges = false
     @State private var showsVerificationProfile = false
-    @State private var showsExecutionProfile = false
-    @State private var executionAgent = "codex"
+    @State private var showsModelRouting = false
 
     private enum Page: String, CaseIterable, Identifiable {
         case overview, tasks, documents, skills, repository
@@ -128,17 +127,8 @@ struct ProjectView: View {
                 if workspace.busy { ProgressView().controlSize(.small) }
                 Button("Refresh project", systemImage: "arrow.clockwise") { workspace.refresh() }
                     .disabled(workspace.project == nil || workspace.busy)
-                Menu("Models", systemImage: "cpu") {
-                    Button("Codex…") {
-                        executionAgent = "codex"
-                        showsExecutionProfile = true
-                    }
-                    Button("Claude Code…") {
-                        executionAgent = "claude"
-                        showsExecutionProfile = true
-                    }
-                }
-                .disabled(workspace.project == nil || workspace.busy)
+                Button("Model routing", systemImage: "cpu") { showsModelRouting = true }
+                    .disabled(workspace.project == nil || workspace.busy)
                 if (page == .repository && showsProjectFiles) || (page == .skills && openSkill != nil) {
                     Button("Save File", systemImage: "square.and.arrow.down") { workspace.save() }
                         .disabled(!workspace.hasChanges || workspace.busy)
@@ -160,12 +150,8 @@ struct ProjectView: View {
                                       suggestions: workspace.project?.suggestedChecks ?? [],
                                       save: workspace.saveVerificationProfile)
         }
-        .sheet(isPresented: $showsExecutionProfile) {
-            ExecutionSettingsEditor(agent: executionAgent,
-                                    settings: (workspace.project?.executionProfile ?? ExecutionProfile())[executionAgent],
-                                    showsReviewers: executionAgent == "codex" &&
-                                        workspace.skills.contains { $0.path == ".agents/skills/review-go-changes/SKILL.md" },
-                                    save: { try await workspace.saveExecutionSettings($0, agent: executionAgent) })
+        .sheet(isPresented: $showsModelRouting) {
+            ModelRoutingEditor(configured: workspace.routingConfigured, save: workspace.saveRoutingKey)
         }
         .alert("Unsaved changes", isPresented: showDiscard, presenting: workspace.pendingAction) { action in
             Button("Discard changes", role: .destructive) { workspace.perform(action) }

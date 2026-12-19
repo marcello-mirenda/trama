@@ -62,7 +62,7 @@ func (s server) brainstormGoal(w http.ResponseWriter, r *http.Request) {
 		respond(w, nil, err)
 		return
 	}
-	questions, err := goal.Brainstorm(r.Context(), request.Prompt, request.AgentID, config.Primary, request.Kind)
+	questions, err := s.goals.Brainstorm(r.Context(), request.Prompt, request.AgentID, config, request.Kind)
 	respond(w, questions, err)
 }
 
@@ -110,6 +110,12 @@ func (s server) restartGoal(w http.ResponseWriter, r *http.Request) {
 
 func (s server) reviewGoal(w http.ResponseWriter, r *http.Request) {
 	proposal, err := s.goals.Review(r.Context(), r.PathValue("id"))
+	respond(w, proposal, err)
+}
+
+func (s server) compareGoal(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	proposal, err := s.goals.CompareReviews(r.Context(), r.PathValue("id"), query.Get("from"), query.Get("revision"))
 	respond(w, proposal, err)
 }
 
@@ -277,4 +283,23 @@ func (s server) previewGoal(w http.ResponseWriter, r *http.Request) {
 func (s server) stopPreview(w http.ResponseWriter, r *http.Request) {
 	info, err := s.goals.StopPreview(r.PathValue("id"))
 	respond(w, info, err)
+}
+
+func (s server) modelRouting(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		writeJSON(w, http.StatusOK, s.goals.ModelRoutingStatus())
+		return
+	}
+	var request struct {
+		APIKey *string `json:"apiKey"`
+	}
+	if !decode(w, r, 8*1024, &request) {
+		return
+	}
+	if request.APIKey == nil {
+		problem(w, http.StatusBadRequest, "Provide a TypeSafe API key or an empty string to remove it.")
+		return
+	}
+	status, err := s.goals.SetRoutingAPIKey(*request.APIKey)
+	respond(w, status, err)
 }

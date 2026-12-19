@@ -23,6 +23,7 @@ type claudeRunner struct {
 	gitDirectory string
 	skillPath    string
 	execution    ExecutionSettings
+	router       func() modelRouter
 }
 
 func resolveClaude() (claudeRunner, error) {
@@ -99,13 +100,37 @@ func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, em
 	if err != nil {
 		return "", err
 	}
-	cmd, bedrock := runner.command(ctx, directory,
+	args := []string{
 		"-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages", "--no-session-persistence",
-		"--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
+		"--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config",
 		"--settings", settings,
 		"--tools", "Read,Glob,Grep,Edit,Write,Bash,Agent,TaskOutput,TaskStop",
-		"--allowedTools", "Edit(./**),Write(./**),Agent", "--disallowedTools", "mcp__*")
+	}
+	mcpConfig := `{"mcpServers":{}}`
+	allowedTools := "Edit(./**),Write(./**),Agent"
+	var routingPrompt string
+	if runner.execution.Automatic && runner.router != nil {
+		model, url, closeRouter := prepareModelRouting(ctx, runner.router(), prompt, emit)
+		defer closeRouter()
+		runner.execution.Primary = model
+		if url != "" {
+			encoded, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{routingServerName: map[string]string{"type": "http", "url": url}}})
+			mcpConfig = string(encoded)
+			allowedTools += "," + routingTool
+			args = append(args, "--append-system-prompt", routingInstructions)
+			routingPrompt = "\n" + routingInstructions
+		}
+	}
+	args = append(args, "--mcp-config", mcpConfig, "--allowedTools", allowedTools)
+	if routingPrompt == "" {
+		args = append(args, "--disallowedTools", "mcp__*")
+	}
+	cmd, bedrock := runner.command(ctx, directory, args...)
 	cmd.Env = append(cmd.Env, "TMPDIR="+scratch)
+	if routingPrompt != "" {
+		// A fork inherits its parent's model regardless of the routing decision.
+		cmd.Env = append(cmd.Env, "CLAUDE_CODE_FORK_SUBAGENT=0", "CLAUDE_CODE_SUBAGENT_MODEL_FORCE=0")
+	}
 	instructions := taskInstructionsFor(runner.kind) + " Follow relevant project guidance in CLAUDE.md or AGENTS.md if present."
 	if runner.kind.IsDevelopment() {
 		instructions += " Give a brief user-facing update before the first tool call and when moving between investigation, implementation, and verification."
@@ -115,7 +140,7 @@ func (runner claudeRunner) Run(ctx context.Context, directory, prompt string, em
 	if runner.skillPath != "" {
 		instructions += "\nRead and follow " + runner.skillPath + " in this worktree to complete the objective."
 	}
-	cmd.Stdin = strings.NewReader(instructions + "\n\nObjective:\n" + prompt)
+	cmd.Stdin = strings.NewReader(instructions + routingPrompt + "\n\nObjective:\n" + prompt)
 	stderr := &testOutput{}
 	cmd.Stderr = stderr
 	stdout, err := cmd.StdoutPipe()

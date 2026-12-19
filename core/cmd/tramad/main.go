@@ -52,6 +52,7 @@ func run() error {
 		return err
 	}
 	handler := api.New(token, dataRoot)
+	_ = os.Unsetenv("TYPESAFE_API_KEY")
 	defer handler.Close()
 	server := &http.Server{
 		Handler:           handler,

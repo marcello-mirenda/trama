@@ -64,9 +64,12 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("POST /v1/projects/{id}/proposals/{proposal}/restore", s.restoreBranch)
 	mux.HandleFunc("POST /v1/goals", s.startGoal)
 	mux.HandleFunc("GET /v1/agents", s.agents)
+	mux.HandleFunc("GET /v1/model-routing", s.modelRouting)
+	mux.HandleFunc("PUT /v1/model-routing", s.modelRouting)
 	mux.HandleFunc("POST /v1/goals/{id}/cancel", s.cancelGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/restart", s.restartGoal)
 	mux.HandleFunc("GET /v1/goals/{id}/diff", s.reviewGoal)
+	mux.HandleFunc("GET /v1/goals/{id}/comparison", s.compareGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/accept", s.acceptGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/discard", s.discardGoal)
 	mux.HandleFunc("POST /v1/goals/{id}/revise", s.reviseGoal)
@@ -390,6 +393,8 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusConflict, "The merge has conflicts. The proposal is still available for review.")
 	case errors.Is(err, repository.ErrProposalChanged):
 		problem(w, http.StatusConflict, "The proposal changed. Reload the diff before accepting it.")
+	case errors.Is(err, repository.ErrReviewSnapshot):
+		problem(w, http.StatusNotFound, "The selected review snapshot is unavailable.")
 	case errors.Is(err, repository.ErrWorktreeChanged):
 		problem(w, http.StatusConflict, "The temporary Git worktree changed, which prevents this proposal from being applied.")
 	case errors.Is(err, repository.ErrProposalTooLarge):

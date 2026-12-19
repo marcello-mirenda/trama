@@ -14,6 +14,7 @@ final class Workspace: ObservableObject {
     @Published private(set) var files: [FileNode] = []
     @Published private(set) var skills: [SkillFile] = []
     @Published private(set) var tasks: [GoalInfo] = []
+    @Published private(set) var routingConfigured = false
     @Published private(set) var agents: [AgentOption] = []
     @Published private(set) var openPath: String?
     @Published private(set) var busy = false
@@ -115,6 +116,7 @@ final class Workspace: ObservableObject {
                 self.tasks = []
             }
             guard let client = self.daemon?.client else { throw LocalError.unavailable }
+            self.routingConfigured = try await client.modelRoutingStatus().configured
             let project = try await creating ? client.createProject(at: path) : client.openProject(at: path)
             self.updateProject(project)
             UserDefaults.standard.set(project.root, forKey: "lastProjectPath")
@@ -298,7 +300,7 @@ final class Workspace: ObservableObject {
             for draft in drafts {
                 do {
                     let task = try await client.startGoal(project: project.id, prompt: draft.prompt,
-                        agent: draft.agentId ?? "codex", skill: draft.skillId, execution: draft.execution,
+                        agent: draft.agentId ?? "codex", skill: draft.skillId, execution: .forAgent(draft.agentId ?? "codex"),
                         clarifications: [], kind: draft.taskKind, sourceTaskID: draft.sourceTaskId, draftID: draft.id)
                     self.updateTask(task)
                     started.append(task)
@@ -360,6 +362,13 @@ final class Workspace: ObservableObject {
             self.proposal = nil
             self.applyProposal(try await client.review(goal: goal.id))
         }
+    }
+
+    func compareReviews(goalID: String, from: String, revision: String) async throws -> Proposal {
+        guard goal?.id == goalID, proposal?.revision == revision, let client = daemon?.client else {
+            throw LocalError.requestFailed("Refresh the review before comparing revisions.")
+        }
+        return try await client.compareReviews(goal: goalID, from: from, revision: revision)
     }
 
     func acceptProposal(confirmFailedTests: Bool = false) {
@@ -473,14 +482,16 @@ final class Workspace: ObservableObject {
         self.project?.verificationProfile = saved
     }
 
-    func saveExecutionSettings(_ settings: ExecutionSettings, agent: String) async throws {
-        guard !busy, let project, let client = daemon?.client else { throw LocalError.unavailable }
+    func saveRoutingKey(_ key: String) async throws {
+        guard !busy, let client = daemon?.client else { throw LocalError.unavailable }
         busy = true
         defer { busy = false }
-        var profile = project.executionProfile ?? ExecutionProfile()
-        profile[agent] = settings
-        let saved = try await client.saveExecutionProfile(project: project.id, profile: profile)
-        if self.project?.id == project.id { self.project?.executionProfile = saved }
+        guard key.utf8.count <= 4096,
+              key.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil else {
+            throw LocalError.requestFailed("Enter a valid TypeSafe API key.")
+        }
+        try TypeSafeCredential.save(key)
+        routingConfigured = try await client.saveRoutingKey(key).configured
     }
 
     func runProfileChecks(checkID: String? = nil) {

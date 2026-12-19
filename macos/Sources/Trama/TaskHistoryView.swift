@@ -295,11 +295,22 @@ struct TaskDetails: View {
             if let execution = task.execution {
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Execution settings").font(TramaTheme.emphasis)
-                    Text("Primary · \(execution.primary.summary(defaultModel: "Provider default"))")
-                    Text("Subagents · \(execution.subagents.summary(defaultModel: "Inherit"))")
-                    if task.agentId == "codex", task.skillId == "review-go-changes" {
-                        Text("Correctness reviewer · \(execution.reviewGo.correctness.summary(defaultModel: "Inherit"))")
-                        Text("Test coverage reviewer · \(execution.reviewGo.testCoverage.summary(defaultModel: "Inherit"))")
+                    if execution.automatic == true {
+                        Text("Jev · Automatic model routing")
+                        if let selected = task.activity?.last(where: { $0.kind == "routing" && $0.message.contains("Primary agent") }) {
+                            if let model = selected.requestedModel {
+                                Text("Selected · \(model)")
+                            } else {
+                                Text(selected.detail ?? "Provider default")
+                            }
+                        }
+                    } else {
+                        Text("Primary · \(execution.primary.summary(defaultModel: "Provider default"))")
+                        Text("Subagents · \(execution.subagents.summary(defaultModel: "Inherit"))")
+                        if task.agentId == "codex", task.skillId == "review-go-changes" {
+                            Text("Correctness reviewer · \(execution.reviewGo.correctness.summary(defaultModel: "Inherit"))")
+                            Text("Test coverage reviewer · \(execution.reviewGo.testCoverage.summary(defaultModel: "Inherit"))")
+                        }
                     }
                 }
                 .font(TramaTheme.font)

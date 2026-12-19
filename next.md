@@ -6,20 +6,11 @@
 - Task paralleli nello stesso repository (task 9). Ogni task ha il proprio worktree, commit di partenza e stato di review. **Tasks** permette di passare tra attività e review e segnala le sovrapposizioni di file.
 - Ripristino dei task (task 2). I worktree, il diff, le bozze, i commenti inviati, il loro stato e i risultati dei test vengono conservati alla chiusura. I task interrotti possono essere ripresi esplicitamente. Se il worktree è stato rimosso o modificato, Trama mostra lo stato recuperabile.
 - Profili di verifica per progetto (task 1). In **Overview** e **Tests** si configurano e riordinano i controlli, con i comandi rilevati come suggerimento iniziale. Si può eseguire il profilo completo o un singolo controllo e abilitare l'esecuzione automatica per le nuove revisioni. Gli esiti con durata e log restano associati al diff verificato.
+- Confronto tra revisioni (task 3). Ogni revisione Development viene conservata e identificata nel tab **Diff**. Si può scegliere la base o qualsiasi revisione precedente, con una scorciatoia per l'ultima proposta. I commenti mantengono la revisione originale.
 
-Resta da verificare manualmente il flusso nell’interfaccia macOS con **Demo**. Configurare il profilo, attivare i controlli automatici per alcuni comandi, aprire due task, aggiungere commenti su riga e blocco, inviarne uno ed eseguire un controllo singolo. Chiudere e riaprire Trama e verificare che le review, le bozze, i commenti e gli esiti siano disponibili senza duplicare le verifiche automatiche. Accettare o scartare i task separatamente. I controlli automatici coprono questi flussi del backend.
+Resta da verificare manualmente il flusso nell’interfaccia macOS con **Demo**. Configurare il profilo, attivare i controlli automatici per alcuni comandi, aprire due task, aggiungere commenti su riga e blocco, inviarne uno ed eseguire un controllo singolo. Dopo due richieste di modifica, confrontare la proposta corrente con la base e con entrambe le revisioni precedenti. Chiudere e riaprire Trama e verificare che le review, le revisioni, le bozze, i commenti e gli esiti siano disponibili senza duplicare le verifiche automatiche. Accettare o scartare i task separatamente. I controlli automatici coprono questi flussi del backend.
 
 ## Miglioramenti alla review
-
-### 3. Confronto tra revisioni
-
-Conservare uno snapshot di ogni revisione entrata in review. Nel tab **Diff**, permettere di confrontare la proposta sia con il branch di partenza sia con una revisione precedente. Dopo **Request changes**, offrire il confronto con l’ultima proposta come scorciatoia.
-
-**Criteri di accettazione**
-
-- Dopo due richieste di modifica, il revisore può confrontare la proposta corrente con ciascuna delle due versioni precedenti.
-- La vista identifica chiaramente le versioni confrontate e mostra correttamente aggiunte, rimozioni e file tornati alla versione di partenza.
-- I commenti esistenti mantengono il riferimento alla revisione originale anche quando cambia il confronto visualizzato.
 
 ### 4. Preview prima e dopo
 

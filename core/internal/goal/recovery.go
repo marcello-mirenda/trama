@@ -27,7 +27,8 @@ func (s *Service) RestoreProject(ctx context.Context, project *repository.Projec
 
 	archived, err := s.archivedTasks(project.ID())
 	for _, info := range archived {
-		if info.WorktreePath == "" && info.State != running && info.State != inReview {
+		if info.WorktreePath == "" && info.State != running && info.State != inReview &&
+			!(info.State == discarded && len(info.ReviewRevisions) > 0) {
 			continue
 		}
 		if existing, lookupErr := s.lookup(info.ID); lookupErr == nil {
@@ -75,6 +76,9 @@ func (s *Service) restoreTask(ctx context.Context, project *repository.Project, 
 		if closed && missing {
 			g.info.WorktreePath, g.info.WorktreeGitDir = "", ""
 			g.info.SavedDiff = nil
+			if g.info.State == discarded {
+				g.forgetReviewTrees(ctx)
+			}
 			s.record(&g.info)
 			return g
 		}
@@ -128,6 +132,9 @@ func (s *Service) restoreTask(ctx context.Context, project *repository.Project, 
 		} else {
 			g.info.WorktreePath, g.info.WorktreeGitDir = "", ""
 			g.info.SavedDiff = nil
+			if g.info.State == discarded {
+				g.forgetReviewTrees(ctx)
+			}
 		}
 		g.worktree = nil
 		s.record(&g.info)
@@ -158,6 +165,9 @@ func (s *Service) restoreTask(ctx context.Context, project *repository.Project, 
 // large or otherwise unreadable diff cannot be saved, keep the affected paths.
 func (g *execution) captureReview(ctx context.Context) error {
 	proposal, err := g.worktree.Review(ctx, g.info.resultArtifacts()...)
+	if err == nil {
+		err = g.rememberReview(ctx, proposal, g.info.Revision == "")
+	}
 	if err == nil {
 		g.info.SavedDiff = &proposal
 		g.info.setFiles(proposal)

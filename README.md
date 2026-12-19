@@ -20,7 +20,7 @@ The planned tasks and approved documents are saved with the project and restored
 
 ## Development and review
 
-Open a Git project with a clean working tree and choose an agent in **New task**. Every running task uses its own Git worktree. Enable **Brainstorm** to clarify the objective, select a project skill and configure the primary and subagent models.
+Open a Git project with a clean working tree and choose an agent in **New task**. Every running task uses its own Git worktree. Enable **Brainstorm** to clarify the objective, select a project skill, and let Jev select primary and subagent models at runtime. Add a TypeSafe API key in **Model routing** to enable automatic selection. [Model routing](docs/using-trama.md#automatic-model-routing)
 
 - Follow **Activity**, inspect **Diff**, and annotate individual lines or blocks in **Comments**.
 - Run the project's verification profile in **Tests**. Use **Preview** to try a supported macOS or web build. [Supported preview recipes](docs/using-trama.md#start-and-review-a-task)

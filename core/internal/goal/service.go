@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,12 +44,13 @@ type ReviewRound struct {
 
 type ReviewResult struct {
 	repository.Proposal
-	Result         *TaskResult            `json:"result,omitempty"`
-	ResultError    string                 `json:"resultError,omitempty"`
-	PreviewCommand string                 `json:"previewCommand,omitempty"`
-	LocalCommands  analysis.LocalCommands `json:"localCommands"`
-	CheckResults   []CheckResult          `json:"checkResults,omitempty"`
-	UpdatedAt      int64                  `json:"updatedAt"`
+	ReviewRevisions []ReviewRevision       `json:"reviewRevisions,omitempty"`
+	Result          *TaskResult            `json:"result,omitempty"`
+	ResultError     string                 `json:"resultError,omitempty"`
+	PreviewCommand  string                 `json:"previewCommand,omitempty"`
+	LocalCommands   analysis.LocalCommands `json:"localCommands"`
+	CheckResults    []CheckResult          `json:"checkResults,omitempty"`
+	UpdatedAt       int64                  `json:"updatedAt"`
 }
 
 type Info struct {
@@ -93,6 +95,7 @@ type Info struct {
 	LiveActivity       string                  `json:"liveActivity,omitempty"`
 	StopRequested      bool                    `json:"stopRequested,omitempty"`
 	SavedDiff          *repository.Proposal    `json:"savedDiff,omitempty"`
+	ReviewRevisions    []ReviewRevision        `json:"reviewRevisions,omitempty"`
 	ReviewComments     []ReviewComment         `json:"reviewComments,omitempty"`
 	CheckResults       []CheckResult           `json:"checkResults,omitempty"`
 	AutomaticRevisions []string                `json:"automaticRevisions,omitempty"`
@@ -176,6 +179,7 @@ type Service struct {
 	runs       sync.WaitGroup
 	closed     bool
 	dataRoot   string
+	routingKey string
 	runContext context.Context
 	stopRuns   context.CancelFunc
 }
@@ -183,7 +187,7 @@ type Service struct {
 func New(runner Runner, dataRoot string) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
-		runner: runner, dataRoot: dataRoot, goals: make(map[string]*execution),
+		runner: runner, dataRoot: dataRoot, routingKey: strings.TrimSpace(os.Getenv("TYPESAFE_API_KEY")), goals: make(map[string]*execution),
 		runContext: ctx, stopRuns: cancel,
 	}
 }
@@ -364,6 +368,7 @@ func (s *Service) taskRunner(project *repository.Project, agentID, skillID strin
 		}
 		codex.reviewGoChanges = skillID == reviewGoSkillID
 		codex.execution = config
+		codex.router = func() modelRouter { return newModelRouter(s.routingAPIKey(), "codex") }
 		codex.kind = kind
 		runner = codex
 	case "claude":
@@ -374,6 +379,7 @@ func (s *Service) taskRunner(project *repository.Project, agentID, skillID strin
 		claude.gitDirectory = project.RepositoryKey()
 		claude.skillPath = skillPath
 		claude.execution = config
+		claude.router = func() modelRouter { return newModelRouter(s.routingAPIKey(), "claude") }
 		claude.kind = kind
 		runner = claude
 	default:
@@ -387,6 +393,7 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner, restarti
 	g.mu.Lock()
 	info := g.info
 	prompt := info.implementationPrompt()
+	ctx = context.WithValue(ctx, routingTaskKey{}, "Task type: "+string(info.Kind)+"\nSkill: "+info.SkillID+"\nObjective:\n"+prompt)
 	g.mu.Unlock()
 	if info.SourceTaskID != "" {
 		if source, err := s.Task(info.ProjectID, info.SourceTaskID); err == nil && source.Result != nil {
@@ -565,7 +572,7 @@ func (s *Service) Review(ctx context.Context, id string) (ReviewResult, error) {
 			return ReviewResult{}, ErrReviewNeeded
 		}
 		g.reviewed = g.info.Revision
-		result := ReviewResult{Proposal: *g.info.SavedDiff, PreviewCommand: g.info.PreviewCommand, CheckResults: g.info.CheckResults, UpdatedAt: g.info.UpdatedAt}
+		result := ReviewResult{Proposal: *g.info.SavedDiff, ReviewRevisions: g.info.ReviewRevisions, PreviewCommand: g.info.PreviewCommand, CheckResults: g.info.CheckResults, UpdatedAt: g.info.UpdatedAt}
 		if g.info.LocalCommands != nil {
 			result.LocalCommands = *g.info.LocalCommands
 		}
@@ -583,6 +590,9 @@ func (s *Service) Review(ctx context.Context, id string) (ReviewResult, error) {
 		}
 		g.info.Build = nil
 	}
+	if err := g.rememberReview(ctx, proposal, false); err != nil {
+		return ReviewResult{}, err
+	}
 	commands := g.detectLocalCommands(ctx, proposal.Revision)
 	g.info.setFiles(proposal)
 	g.info.SavedDiff = &proposal
@@ -593,7 +603,7 @@ func (s *Service) Review(ctx context.Context, id string) (ReviewResult, error) {
 		s.automaticChecks(g)
 	}
 	s.record(&g.info)
-	return ReviewResult{Proposal: proposal, Result: g.info.Result, ResultError: g.info.ResultError, PreviewCommand: commands.Preview.Command, LocalCommands: commands, CheckResults: g.info.CheckResults, UpdatedAt: g.info.UpdatedAt}, nil
+	return ReviewResult{Proposal: proposal, ReviewRevisions: g.info.ReviewRevisions, Result: g.info.Result, ResultError: g.info.ResultError, PreviewCommand: commands.Preview.Command, LocalCommands: commands, CheckResults: g.info.CheckResults, UpdatedAt: g.info.UpdatedAt}, nil
 }
 
 func (g *execution) detectLocalCommands(ctx context.Context, revision string) analysis.LocalCommands {
@@ -729,6 +739,7 @@ func (s *Service) Discard(ctx context.Context, id string) (Info, error) {
 		return Info{}, err
 	}
 	g.info.WorktreePath, g.info.WorktreeGitDir = "", ""
+	g.forgetReviewTrees(context.WithoutCancel(ctx))
 	g.reviewed = ""
 	return s.finish(g, discarded), nil
 }

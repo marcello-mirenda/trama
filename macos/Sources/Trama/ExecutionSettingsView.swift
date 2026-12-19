@@ -1,4 +1,5 @@
 import SwiftUI
+import Security
 
 struct ModelSettings: Codable, Equatable {
     var model = ""
@@ -9,11 +10,6 @@ struct ModelSettings: Codable, Equatable {
         let name = id.isEmpty ? defaultModel : id
         return effort.isEmpty ? name : "\(name) · \(effort)"
     }
-
-    var valid: Bool {
-        let id = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        return id.isEmpty || id.wholeMatch(of: #/[a-zA-Z0-9][a-zA-Z0-9._:\/@+\[\]-]{0,255}/#) != nil
-    }
 }
 
 struct ReviewGoModels: Codable, Equatable {
@@ -22,159 +18,120 @@ struct ReviewGoModels: Codable, Equatable {
 }
 
 struct ExecutionSettings: Codable, Equatable {
+    var automatic: Bool?
+    static let routed = ExecutionSettings(automatic: true)
+
+    static func forAgent(_ agent: String) -> ExecutionSettings? {
+        agent == "codex" || agent == "claude" ? .routed : nil
+    }
+
     var primary = ModelSettings()
     var subagents = ModelSettings()
     var reviewGo = ReviewGoModels()
-
-    var valid: Bool {
-        primary.valid && subagents.valid && reviewGo.correctness.valid && reviewGo.testCoverage.valid
-    }
 }
 
-struct ExecutionProfile: Codable, Equatable {
-    var codex = ExecutionSettings()
-    var claude = ExecutionSettings()
+struct ModelRoutingStatus: Decodable {
+    let configured: Bool
+}
 
-    subscript(agent: String) -> ExecutionSettings {
-        get { agent == "claude" ? claude : codex }
-        set {
-            if agent == "claude" { claude = newValue } else { codex = newValue }
+// The credential is stored only in the macOS Keychain and in the daemon's memory.
+enum TypeSafeCredential {
+    private static let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: "Trama.TypeSafe",
+        kSecAttrAccount as String: "api-key"
+    ]
+
+    static func read() -> String? {
+        var attributes = query
+        attributes[kSecReturnData as String] = true
+        attributes[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(attributes as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    static func save(_ key: String) throws {
+        if key.isEmpty {
+            let status = SecItemDelete(query as CFDictionary)
+            if status != errSecSuccess && status != errSecItemNotFound { throw KeychainError(status: status) }
+            return
+        }
+        let data = Data(key.utf8)
+        var status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if status == errSecItemNotFound {
+            var attributes = query
+            attributes[kSecValueData as String] = data
+            status = SecItemAdd(attributes as CFDictionary, nil)
+        }
+        guard status == errSecSuccess else { throw KeychainError(status: status) }
+    }
+
+    private struct KeychainError: LocalizedError {
+        let status: OSStatus
+        var errorDescription: String? {
+            SecCopyErrorMessageString(status, nil) as String? ?? "Could not update the TypeSafe credential."
         }
     }
 }
 
-struct ExecutionSettingsEditor: View {
+struct ModelRoutingEditor: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var settings: ExecutionSettings
+    @State private var key = ""
     @State private var saving = false
     @State private var error: String?
-    let agent: String
-    let showsReviewers: Bool
-    let reviewersOnly: Bool
-    let apply: ((ExecutionSettings) -> Void)?
-    let save: (ExecutionSettings) async throws -> Void
-
-    init(agent: String, settings: ExecutionSettings, showsReviewers: Bool, reviewersOnly: Bool = false,
-         apply: ((ExecutionSettings) -> Void)? = nil, save: @escaping (ExecutionSettings) async throws -> Void) {
-        self.agent = agent
-        self.showsReviewers = showsReviewers
-        self.reviewersOnly = reviewersOnly
-        self.apply = apply
-        self.save = save
-        _settings = State(initialValue: settings)
-    }
+    let configured: Bool
+    let save: (String) async throws -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text(reviewersOnly ? "Review Go Changes models" : "\(agent == "claude" ? "Claude Code" : "Codex") models")
-                .font(TramaTheme.emphasis)
-            if !reviewersOnly {
-                ModelSettingsRow(title: "Primary agent", agent: agent, primary: true,
-                                 defaultModel: "Provider default", settings: $settings.primary)
-                ModelSettingsRow(title: "Subagents", agent: agent, defaultModel: "Inherit", settings: $settings.subagents)
-                Text(agent == "claude"
-                     ? "The selected subagent model applies to delegated agents, including Explore and Plan. Forks inherit the parent model."
-                     : "The subagent model and reasoning are defaults. A custom role can override them.")
-                    .font(TramaTheme.font)
-                    .foregroundStyle(TramaTheme.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if showsReviewers {
-                if !reviewersOnly { TramaDivider() }
-                Text("Review Go Changes").font(TramaTheme.emphasis)
-                ModelSettingsRow(title: "Correctness reviewer", agent: "codex",
-                                 defaultModel: "Inherit", settings: $settings.reviewGo.correctness)
-                ModelSettingsRow(title: "Test coverage reviewer", agent: "codex",
-                                 defaultModel: "Inherit", settings: $settings.reviewGo.testCoverage)
-            }
+            Text("Automatic model routing").font(TramaTheme.emphasis)
+            Label(configured ? "Jev · API key configured" : "Jev · API key required",
+                  systemImage: configured ? "checkmark.circle" : "key")
+                .foregroundStyle(configured ? TramaTheme.success : TramaTheme.muted)
+            Text("Jev selects a model for each task from the chosen agent’s model catalog and provides a routing tool for delegated assignments. If routing is unavailable, the agent uses its own defaults.")
+                .foregroundStyle(TramaTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Task objectives and delegated prompts are sent to TypeSafe for model selection. Your API key is stored in the macOS Keychain.")
+                .foregroundStyle(TramaTheme.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            SecureField("TypeSafe API key", text: $key)
+                .textFieldStyle(.roundedBorder)
+            Link("Manage TypeSafe API keys", destination: URL(string: "https://console.typesafe.ai")!)
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(TramaTheme.failure)
             }
             HStack {
+                if configured {
+                    Button("Remove key", role: .destructive) { update("") }
+                }
+                Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Spacer()
-                Button(saving ? "Saving…" : "Save as project default") {
-                    saving = true
-                    error = nil
-                    Task {
-                        defer { saving = false }
-                        do {
-                            try await save(settings)
-                            apply?(settings)
-                            dismiss()
-                        } catch {
-                            self.error = error.localizedDescription
-                        }
-                    }
-                }
-                .disabled(!settings.valid)
-                if let apply {
-                    Button("Apply to task") {
-                        apply(settings)
-                        dismiss()
-                    }
+                Button(saving ? "Saving…" : "Save key") { update(key.trimmingCharacters(in: .whitespacesAndNewlines)) }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!settings.valid)
-                }
+                    .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         .padding(22)
-        .frame(width: 650)
+        .frame(width: 520)
         .background(TramaTheme.canvas)
         .disabled(saving)
         .interactiveDismissDisabled(saving)
     }
-}
 
-private struct ModelSettingsRow: View {
-    let title: String
-    let agent: String
-    var primary = false
-    let defaultModel: String
-    @Binding var settings: ModelSettings
-
-    private var suggestions: [String] {
-        agent == "claude"
-            ? ["opus", "sonnet", "haiku", "fable"]
-            : ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6-luna", "gpt-6.1-terra"]
-    }
-
-    private var efforts: [String] {
-        if agent == "codex" { return ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra", "persistent"] }
-        return ["low", "medium", "high", "xhigh", "max"] + (primary ? ["ultracode"] : [])
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(TramaTheme.font)
-            HStack(spacing: 8) {
-                TextField("Model", text: $settings.model, prompt: Text(defaultModel))
-                    .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("\(title) model")
-                Menu {
-                    Button(defaultModel) { settings.model = "" }
-                    Divider()
-                    ForEach(suggestions, id: \.self) { model in
-                        Button(model) { settings.model = model }
-                    }
-                } label: {
-                    Image(systemName: "chevron.down")
-                }
-                .help("Choose a suggested model")
-                .accessibilityLabel("\(title) suggested models")
-                .fixedSize()
-                Picker("Reasoning", selection: $settings.effort) {
-                    Text("Default").tag("")
-                    ForEach(efforts, id: \.self) { Text($0).tag($0) }
-                }
-                .fixedSize()
-                .accessibilityLabel("\(title) reasoning")
-            }
-            if !settings.valid {
-                Text("Use a valid model name, alias or provider model ID (up to 256 characters).")
-                    .font(TramaTheme.font).foregroundStyle(TramaTheme.warning)
+    private func update(_ value: String) {
+        saving = true
+        error = nil
+        Task {
+            defer { saving = false }
+            do {
+                try await save(value)
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
             }
         }
     }

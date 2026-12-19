@@ -269,6 +269,7 @@ struct GoalActivity: Decodable, Identifiable, Equatable {
         case "command": "terminal"
         case "check": "testtube.2"
         case "subagent": "person.crop.circle"
+        case "routing": "cpu"
         case "error": "exclamationmark.triangle"
         default: "circle.dotted"
         }
@@ -347,12 +348,22 @@ struct TaskFile: Decodable, Identifiable {
 struct Proposal: Decodable {
     let revision: String
     let files: [ChangedFile]
+    let reviewRevisions: [ReviewRevision]?
     let previewCommand: String?
     let localCommands: LocalCommands?
     let checkResults: [CheckResult]?
     let updatedAt: Int64?
     let result: TaskResult?
     let resultError: String?
+}
+
+struct ReviewRevision: Decodable, Identifiable {
+    let number: Int
+    let revision: String
+    let createdAt: Int64
+
+    var id: Int { number }
+    var label: String { "Revision \(number) · \(revision.prefix(8))" }
 }
 
 struct ChangedFile: Decodable, Identifiable {

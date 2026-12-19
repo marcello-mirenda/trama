@@ -21,7 +21,6 @@ struct ProjectSnapshot: Decodable {
     let tasks: [GoalInfo]
     let warnings: [String]?
     var verificationProfile: VerificationProfile?
-    var executionProfile: ExecutionProfile?
     let suggestedChecks: [ProfileCheck]?
 }
 
@@ -275,6 +274,13 @@ struct LocalClient {
         try await request("GET", "/v1/goals/\(goal)/diff")
     }
 
+    func compareReviews(goal: String, from: String, revision: String) async throws -> Proposal {
+        try await request("GET", "/v1/goals/\(goal)/comparison", queryItems: [
+            URLQueryItem(name: "from", value: from),
+            URLQueryItem(name: "revision", value: revision)
+        ])
+    }
+
     func accept(goal: String, revision: String, confirmFailedTests: Bool) async throws -> GoalInfo {
         let body = try JSONEncoder().encode(AcceptRequest(revision: revision, confirmFailedTests: confirmFailedTests))
         return try await request("POST", "/v1/goals/\(goal)/accept", body: body)
@@ -323,8 +329,12 @@ struct LocalClient {
         try await request("PUT", "/v1/projects/\(project)/verification-profile", body: JSONEncoder().encode(profile))
     }
 
-    func saveExecutionProfile(project: String, profile: ExecutionProfile) async throws -> ExecutionProfile {
-        try await request("PUT", "/v1/projects/\(project)/execution-profile", body: JSONEncoder().encode(profile))
+    func modelRoutingStatus() async throws -> ModelRoutingStatus {
+        try await request("GET", "/v1/model-routing")
+    }
+
+    func saveRoutingKey(_ key: String) async throws -> ModelRoutingStatus {
+        try await request("PUT", "/v1/model-routing", body: JSONEncoder().encode(["apiKey": key]))
     }
 
     func verifyProfile(goal: String, revision: String, checkID: String?) async throws -> GoalInfo {

@@ -34,7 +34,7 @@ Codex is the coordinator for this task. It implements the change, then asks two 
 - **Correctness reviewer** traces affected callers and reports concrete regressions with file references.
 - **Test coverage reviewer** compares the changed behavior with existing tests and reports specific missing regression cases.
 
-With the root-level **Review Go Changes** skill selected in **Skills**, choose **Reviewer models…** to set the model and reasoning for each reviewer. You can override either reviewer for an individual task via **New task → Models…**. The project defaults apply to future tasks when this skill is selected. Leave either reviewer's settings empty to use the normal subagent defaults.
+Configure your TypeSafe API key once in **Model routing**. With Jev enabled, Codex is instructed to request a model for each reviewer using its specific assignment before spawning it. Jev's decisions and the models reported by Codex appear in **Activity**. See [automatic model routing](using-trama.md#automatic-model-routing).
 
 The reviewers inspect the task's worktree and return findings. Their review-only role comes from the skill instructions. The task sandbox governs tool permissions. Codex checks their findings, addresses issues within the objective, runs the relevant Go tests, and notes any unfinished reviews in its summary. The whole task produces one proposal for you to review in **Diff**.
 

@@ -27,11 +27,13 @@ The app starts `tramad` and sends a per-launch random token over a pipe. The dae
 | List available agents and project skill options | `GET /v1/agents?projectId=<id>` |
 | Start a task | `POST /v1/goals` |
 | Inspect the proposal | `GET /v1/goals/{id}/diff` |
+| Compare two reviewed revisions | `GET /v1/goals/{id}/comparison?from=…&revision=…` |
 | Continue the task or build a local preview | POST /v1/goals/{id}/revise with revision and feedback, or POST /v1/goals/{id}/preview with revision |
 | Stop a running preview | `DELETE /v1/goals/{id}/preview` |
 | Stop, restart, test, accept, or discard a task | `POST /v1/goals/{id}/cancel`, `/restart`, `/verify`, `/accept`, or `/discard` |
 | Read or save a project's verification profile | `GET` or `PUT /v1/projects/{id}/verification-profile` |
-| Read or save a project's execution profile | `GET` or `PUT /v1/projects/{id}/execution-profile` |
+| Read or save a legacy project execution profile | `GET` or `PUT /v1/projects/{id}/execution-profile` |
+| Read model routing status or update the TypeSafe key | `GET` or `PUT /v1/model-routing` |
 | Run all configured checks or one check | `POST /v1/goals/{id}/verify-profile` with `revision` and an optional `checkId` |
 | Save or remove a review comment | `PUT` or `DELETE /v1/goals/{id}/comments/{comment}` |
 | Inspect a proposal branch | `GET /v1/projects/{id}/proposals/{proposal}/diff` |
@@ -50,6 +52,8 @@ The Go service supports concurrent tasks in a repository. Each task has its own 
 
 Open tasks use worktrees in Trama's project data folder. During shutdown, the service stops agent processes and previews and keeps their worktrees and archives. Opening a project validates each saved worktree registration and reconstructs its latest review, including comments and test results. Interrupted runs wait for an explicit restart. An exclusive file lock prevents a second daemon from attaching while a worktree is still in use. If a checkout is missing, its last saved diff and history remain available.
 
+Development reviews keep an ordered sequence of tree snapshots. Internal Git refs keep each reviewed tree reachable across further agent runs, restarts and Git garbage collection. The comparison endpoint diffs a previous snapshot against the currently reviewed tree. Comment anchors, verification and acceptance continue to use the current proposal's original-base diff. Discarding a task removes its snapshot refs.
+
 Accepting a proposal reconstructs the reviewed tree and atomically creates a local branch and a Git ref to the exact commit. Merging is a separate operation. Tests compare the proposal branch with the reviewed tree, check that acceptance preserves `HEAD` and the checked-out files, and cover sequential proposals and merge conflicts. Verification results are tied to the tree that was tested. Any change to the diff invalidates that result. [Git update-ref](https://git-scm.com/docs/git-update-ref)
 
 For Analysis, Review and Planning, the agent writes a JSON artifact with Markdown and structured follow-up items to its private worktree. Trama validates the artifact from the reviewed Git tree and exposes it in the diff response and task detail. The accept endpoint requires the exact reviewed revision and archives the result before removing the worktree. Additional changes prevent approval. Report approval does not create a branch, and development verification and preview endpoints are unavailable for these tasks.
@@ -58,7 +62,10 @@ Approved report archives are the source of truth for the project document librar
 
 Verification profiles are stored per project. The background runner executes an ordered snapshot of the saved commands in the reviewed worktree. It archives the latest result for each check and revision and checks the tree before and after each command. A changed tree interrupts the remaining checks and keeps the original revision on the recorded results. The task archive also records revisions for which automatic verification has been scheduled, preventing duplicate runs after reopening or a crash.
 
-Execution profiles are stored per project in Trama's data directory. Each provider has primary and subagent model and reasoning settings. Codex also has overrides for the two reviewers of Review Go Changes. An optional `execution` object on the start-task or brainstorm request replaces the project defaults for that invocation. Task history records the resolved configuration for restarts and review rounds, including after daemon recovery. Codex receives inline configuration overrides and temporary TOML role files. Claude Code receives command-line model and effort settings and subagent environment variables. Activity records distinguish reported models from requested models when the CLI provides that information.
+New tasks use an automatic execution setting. The daemon snapshots the current TypeSafe key per run and calls Jev's `choice` API with the objective, task type, skill, feedback and a provider-specific model catalog. It validates the returned model against that catalog before passing it to the CLI. Brainstorm uses the same router for its clarification assignment. A missing key uses CLI defaults, and an unavailable or invalid Jev response also falls back to CLI defaults. The key is persisted by the macOS app in Keychain and held in daemon memory. It is omitted from task archives, API responses and child-process environments.
+
+For native subagents, the daemon exposes a per-run loopback MCP endpoint containing only the model-selection tool. The CLI receives an instruction to ask for a decision with each delegated prompt and use the returned model for that spawn. No project configuration files are modified. The endpoint closes at the end of the run. The native CLI controls subagent creation, so selection is advisory if an agent bypasses the tool or the CLI overrides its model. Activity records the routing decision, confidence and CLI-reported model. Restarts and feedback rerun automatic selection, while archived legacy settings remain readable and legacy API clients can replay their saved execution configuration. [TypeSafe API](https://api.typesafe.ai/docs)
+
 
 ## Adapter behavior and future work
 

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"trama/core/internal/goal"
@@ -186,4 +187,34 @@ EOF
 	goalRequest(t, handler, "POST", "/v1/goals", http.StatusBadRequest,
 		map[string]any{"projectId": project.ID, "agentId": "claude", "prompt": "Invalid effort", "execution": bad})
 	goalRequest(t, handler, "POST", "/v1/goals/"+started.ID+"/discard", http.StatusOK, nil)
+}
+
+func TestModelRoutingSettings(t *testing.T) {
+	t.Setenv("TYPESAFE_API_KEY", "")
+	handler := New("test-token", t.TempDir())
+	t.Cleanup(handler.Close)
+	const path = "/v1/model-routing"
+	status := responseAs[goal.ModelRoutingStatus](t, goalRequest(t, handler, "GET", path, http.StatusOK, nil))
+	if status.Configured {
+		t.Fatal("unexpected configured status")
+	}
+	const fakeKey = "test-routing-secret"
+	response := goalRequest(t, handler, "PUT", path, http.StatusOK, map[string]string{"apiKey": fakeKey})
+	if strings.Contains(response.Body.String(), fakeKey) {
+		t.Fatal("credential leaked into response")
+	}
+	status = responseAs[goal.ModelRoutingStatus](t, response)
+	if !status.Configured {
+		t.Fatal("key was not configured")
+	}
+	goalRequest(t, handler, "PUT", path, http.StatusBadRequest, map[string]string{"apiKey": "invalid key"})
+	goalRequest(t, handler, "PUT", path, http.StatusBadRequest, map[string]string{})
+	status = responseAs[goal.ModelRoutingStatus](t, goalRequest(t, handler, "GET", path, http.StatusOK, nil))
+	if !status.Configured {
+		t.Fatal("invalid update removed key")
+	}
+	status = responseAs[goal.ModelRoutingStatus](t, goalRequest(t, handler, "PUT", path, http.StatusOK, map[string]string{"apiKey": ""}))
+	if status.Configured {
+		t.Fatal("key was not removed")
+	}
 }

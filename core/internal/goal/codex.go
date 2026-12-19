@@ -21,6 +21,7 @@ type CodexRunner struct {
 	kind            TaskKind
 	reviewGoChanges bool
 	execution       ExecutionSettings
+	router          func() modelRouter
 }
 
 func resolveCodex() (CodexRunner, error) {
@@ -63,6 +64,21 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		"-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true",
 		"-c", "sandbox_workspace_write.writable_roots=[" + strconv.Quote(scratch) + "]",
 	}
+	var routingPrompt string
+	if runner.execution.Automatic && runner.router != nil {
+		model, url, closeRouter := prepareModelRouting(ctx, runner.router(), prompt, emit)
+		defer closeRouter()
+		runner.execution.Primary = model
+		if url != "" {
+			args = append(args, "-c", "mcp_servers."+routingServerName+".url="+strconv.Quote(url),
+				"-c", "mcp_servers."+routingServerName+".tool_timeout_sec=15",
+				"-c", "mcp_servers."+routingServerName+".default_tools_approval_mode=\"approve\"",
+				"-c", "mcp_servers."+routingServerName+".supports_parallel_tool_calls=true",
+				"-c", "mcp_servers."+routingServerName+".enabled_tools=["+strconv.Quote(routingToolName)+"]",
+				"-c", "developer_instructions="+strconv.Quote(routingInstructions))
+			routingPrompt = "\n" + routingInstructions
+		}
+	}
 	args = append(args, codexModelOptions(runner.execution.Primary, "model", "model_reasoning_effort")...)
 	args = append(args, codexModelOptions(runner.execution.Subagents, "agents.default_subagent_model", "agents.default_subagent_reasoning_effort")...)
 	roleArgs, roleInstructions, err := runner.reviewRoles(scratch)
@@ -83,7 +99,7 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		instructions += "\nUse [$" + reviewGoSkillID + "](" + skillPath + ") to complete the objective. Read " + reviewGoSkillPath + " in this worktree if needed."
 		instructions += roleInstructions
 	}
-	cmd.Stdin = strings.NewReader(instructions + "\n\nObjective:\n" + prompt)
+	cmd.Stdin = strings.NewReader(instructions + routingPrompt + "\n\nObjective:\n" + prompt)
 	message, err := runCodexCommand(ctx, cancel, cmd, emit, "Codex encountered an error. Review the diff for changes made so far.")
 	if err == nil && message == "" {
 		message = "Codex finished. Review the diff and test results."

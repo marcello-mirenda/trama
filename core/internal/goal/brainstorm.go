@@ -34,7 +34,7 @@ const brainstormInstructions = `Analyze the task objective below and ask the use
 
 const brainstormSchema = `{"type":"object","properties":{"questions":{"type":"array","items":{"type":"string"}}},"required":["questions"],"additionalProperties":false}`
 
-func Brainstorm(ctx context.Context, prompt, agentID string, model ModelSettings, kind TaskKind) ([]string, error) {
+func (s *Service) Brainstorm(ctx context.Context, prompt, agentID string, config ExecutionSettings, kind TaskKind) ([]string, error) {
 	prompt, err := validatePrompt(prompt)
 	if err != nil {
 		return nil, err
@@ -54,6 +54,12 @@ func Brainstorm(ctx context.Context, prompt, agentID string, model ModelSettings
 	}
 	defer os.RemoveAll(directory)
 
+	model := config.Primary
+	if config.Automatic && (agentID == "codex" || agentID == "claude") {
+		router := newModelRouter(s.routingAPIKey(), agentID)
+		decision, _ := router.selectModel(ctx, "Task type: "+string(kind)+"\nObjective:\n"+prompt, "Identify any missing requirements and ask brief clarification questions.")
+		model = ModelSettings{Model: decision.Model}
+	}
 	input := brainstormInstructions + "\n\nTask type: " + string(kind) + "\nObjective:\n" + prompt
 	var output string
 	switch agentID {

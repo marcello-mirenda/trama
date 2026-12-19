@@ -20,8 +20,7 @@ struct GoalView: View {
     @State private var previewAddress = ""
     @State private var agentID = "codex"
     @State private var skillID: String?
-    @State private var modelOverrides: [String: ExecutionSettings] = [:]
-    @State private var showsModelSettings = false
+    @State private var showsModelRouting = false
     @State private var brainstorm = false
     @State private var preparingBrainstorm = false
     @State private var brainstormQuestions: [String]?
@@ -119,7 +118,6 @@ struct GoalView: View {
             tab = workspace.goal?.isDevelopment == false ? .result : .summary
             if workspace.goal == nil && draftID == nil {
                 skillID = nil
-                modelOverrides = [:]
             }
             lastSuggestedTest = workspace.goal?.localCommands?.testCommand ?? workspace.tasks.compactMap(\.verification).first?.command
             command = workspace.goal?.verification?.command ?? lastSuggestedTest ?? ""
@@ -146,17 +144,8 @@ struct GoalView: View {
                                       suggestions: workspace.project?.suggestedChecks ?? [],
                                       save: workspace.saveVerificationProfile)
         }
-        .sheet(isPresented: $showsModelSettings) {
-            ExecutionSettingsEditor(agent: agentID, settings: execution ?? ExecutionSettings(),
-                                    showsReviewers: agentID == "codex" && selectedSkill?.id == "review-go-changes",
-                                    apply: { modelOverrides[agentID] = $0 },
-                                    save: { settings in
-                                        var defaults = settings
-                                        if agentID == "codex", selectedSkill?.id != "review-go-changes" {
-                                            defaults.reviewGo = workspace.project?.executionProfile?.codex.reviewGo ?? ReviewGoModels()
-                                        }
-                                        try await workspace.saveExecutionSettings(defaults, agent: agentID)
-                                    })
+        .sheet(isPresented: $showsModelRouting) {
+            ModelRoutingEditor(configured: workspace.routingConfigured, save: workspace.saveRoutingKey)
         }
         .sheet(item: $editingComment) { draft in
             ReviewCommentEditor(draft: draft, save: workspace.saveReviewDraft)
@@ -208,23 +197,17 @@ struct GoalView: View {
                 }
                 .disabled(workspace.busy)
             }
-            if let execution {
-                HStack(alignment: .top, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Model · \(execution.primary.summary(defaultModel: "Provider default"))")
-                        Text("Subagents · \(execution.subagents.summary(defaultModel: "Inherit"))")
-                            .foregroundStyle(TramaTheme.muted)
-                        if agentID == "codex", selectedSkill?.id == "review-go-changes",
-                           execution.reviewGo != ReviewGoModels() {
-                            Text("Custom reviewer models").foregroundStyle(TramaTheme.muted)
-                        }
-                    }
-                    .font(TramaTheme.font)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Button("Models…") { showsModelSettings = true }
+            if execution != nil {
+                HStack(alignment: .center, spacing: 10) {
+                    Label(workspace.routingConfigured ? "Jev · Automatic model routing" : "Model routing · Provider defaults",
+                          systemImage: "cpu")
+                        .foregroundStyle(TramaTheme.muted)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(workspace.routingConfigured ? "Routing…" : "Set up Jev…") { showsModelRouting = true }
                         .buttonStyle(TramaButtonStyle.secondary)
                         .disabled(workspace.busy)
                 }
+                .font(TramaTheme.font)
             }
             Text("Describe the objective")
                 .font(TramaTheme.emphasis)
@@ -288,7 +271,6 @@ struct GoalView: View {
                 Button(brainstorm ? "Generate questions" : "Start task") {
                     if brainstorm {
                         brainstormError = nil
-                        if let execution { modelOverrides[agentID] = execution }
                         preparingBrainstorm = true
                     } else {
                         workspace.startGoal(prompt: prompt, agent: agentID, skill: selectedSkill?.id, execution: execution,
@@ -391,7 +373,6 @@ struct GoalView: View {
         sourceTaskID = draft.sourceTaskID
         agentID = draft.agentID ?? "codex"
         skillID = draft.skillID
-        if let execution = draft.execution { modelOverrides[agentID] = execution }
         brainstorm = false
         resetBrainstorm()
     }
@@ -417,8 +398,7 @@ struct GoalView: View {
     }
     private var selectedSkill: SkillOption? { availableSkills.first { $0.id == skillID } }
     private var execution: ExecutionSettings? {
-        guard agentID == "codex" || agentID == "claude" else { return nil }
-        return modelOverrides[agentID] ?? (workspace.project?.executionProfile ?? ExecutionProfile())[agentID]
+        ExecutionSettings.forAgent(agentID)
     }
 
     private var agentHelp: String {
@@ -441,6 +421,8 @@ struct GoalView: View {
                 if let skill = goal.skillName { Label(skill, systemImage: "sparkles") }
                 if let model = goal.activity?.last(where: { $0.kind == "status" && $0.model != nil })?.model {
                     Text(model)
+                } else if let model = goal.activity?.last(where: { $0.kind == "routing" && $0.message.contains("Primary agent") })?.requestedModel {
+                    Text("\(model) (requested)")
                 } else if let model = goal.execution?.primary.model, !model.isEmpty {
                     Text("\(model) (requested)")
                 }
@@ -489,17 +471,20 @@ struct GoalView: View {
                     ScrollView { TaskDetails(task: goal) }
                 case .diff:
                     if let proposal = workspace.proposal {
-                        if proposal.files.isEmpty {
-                            ContentUnavailableView(goal.isDevelopment ? "No changes to merge" : "No result artifact", systemImage: "doc")
-                        } else {
-                            DiffFilesView(files: proposal.files, review: DiffReviewActions(
+                        ReviewRevisionDiffView(
+                            goal: goal, proposal: proposal,
+                            review: DiffReviewActions(
                                 drafts: workspace.reviewDrafts.filter { $0.revision == proposal.revision },
                                 comment: { path, location in
                                     editComment(path: path, location: location, revision: proposal.revision)
                                 }
-                            ))
-                            .disabled(workspace.busy)
-                        }
+                            ),
+                            loadComparison: { from in
+                                try await workspace.compareReviews(goalID: goal.id, from: from, revision: proposal.revision)
+                            }
+                        )
+                        .id(proposal.revision)
+                        .disabled(workspace.busy)
                     } else if workspace.busy {
                         ProgressView("Loading diff…")
                     } else {

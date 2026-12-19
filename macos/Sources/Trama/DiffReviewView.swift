@@ -138,6 +138,9 @@ struct ReviewCommentsView: View {
             Text(verbatim: comment.text)
                 .textSelection(.enabled)
             HStack {
+                Text("Revision \(comment.revision.prefix(8))")
+                    .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
+                Spacer()
                 if comment.status == .draft {
                     if current { Button("Edit") { edit(comment) } }
                     Button("Remove", role: .destructive) { remove(comment) }

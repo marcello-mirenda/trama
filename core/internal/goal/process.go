@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"slices"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -30,6 +32,9 @@ type worktreeLeaseKey struct{}
 
 func localCommand(ctx context.Context, executable string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, executable, args...)
+	cmd.Env = slices.DeleteFunc(cmd.Environ(), func(entry string) bool {
+		return strings.HasPrefix(entry, "TYPESAFE_API_KEY=")
+	})
 	if lease, ok := ctx.Value(worktreeLeaseKey{}).(*os.File); ok && lease != nil {
 		// If the daemon crashes, a surviving CLI keeps the worktree locked.
 		cmd.ExtraFiles = append(cmd.ExtraFiles, lease)

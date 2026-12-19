@@ -34,6 +34,7 @@ final class Daemon {
             paths.append(path)
         }
         environment["PATH"] = paths.joined(separator: ":")
+        if let key = TypeSafeCredential.read() { environment["TYPESAFE_API_KEY"] = key }
         process.environment = environment
         let token = (0..<32).map { _ in String(format: "%02x", UInt8.random(in: .min ... .max)) }.joined()
 

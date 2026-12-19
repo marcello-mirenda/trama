@@ -28,6 +28,7 @@ type ReviewGoModels struct {
 }
 
 type ExecutionSettings struct {
+	Automatic bool           `json:"automatic,omitempty"`
 	Primary   ModelSettings  `json:"primary"`
 	Subagents ModelSettings  `json:"subagents"`
 	ReviewGo  ReviewGoModels `json:"reviewGo"`
@@ -62,6 +63,10 @@ func (config *ExecutionSettings) normalize(agent string) error {
 			return nil
 		}
 		return ErrInvalidExecution
+	}
+	if config.Automatic {
+		*config = ExecutionSettings{Automatic: true}
+		return nil
 	}
 	if err := config.Primary.normalize(agent, true); err != nil {
 		return err
@@ -116,12 +121,14 @@ func (s *Service) SaveExecutionProfile(projectID string, profile ExecutionProfil
 	return profile, err
 }
 
-// A task snapshots the requested settings. Omitted settings use the project
-// profile; an explicit empty object restores the provider's defaults.
+// A task snapshots the execution policy. New tasks use automatic routing;
+// legacy callers can still supply explicit settings or an empty provider-default override.
 func (s *Service) TaskExecution(projectID, agent, skill string, requested *ExecutionSettings) (ExecutionSettings, error) {
 	var config ExecutionSettings
 	if requested != nil {
 		config = *requested
+	} else if (agent == "codex" || agent == "claude") && s.ModelRoutingStatus().Configured {
+		config.Automatic = true
 	} else if agent == "codex" || agent == "claude" {
 		profile, err := s.ExecutionProfile(projectID)
 		if err != nil {
@@ -131,6 +138,9 @@ func (s *Service) TaskExecution(projectID, agent, skill string, requested *Execu
 			config = profile.Codex
 		} else {
 			config = profile.Claude
+		}
+		if config == (ExecutionSettings{}) {
+			config = ExecutionSettings{Automatic: true}
 		}
 	}
 	if err := config.normalize(agent); err != nil {

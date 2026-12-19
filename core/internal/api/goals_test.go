@@ -152,6 +152,9 @@ func TestDemoGoalDiscardRemovesOnlyItsWorktree(t *testing.T) {
 	if discard.State != "discarded" || fixtureGit(t, root, "worktree", "list", "--porcelain") == before {
 		t.Fatalf("discard did not retain the other worktree: %+v", discard)
 	}
+	if len(discard.ReviewRevisions) != 0 || fixtureGit(t, root, "for-each-ref", "refs/trama/reviews/"+g.ID+"/") != "" {
+		t.Fatal("discard left snapshots for the discarded proposal")
+	}
 	if _, err := os.Stat(g.WorktreePath); !os.IsNotExist(err) {
 		t.Fatalf("discard did not remove the selected worktree: %v", err)
 	}
