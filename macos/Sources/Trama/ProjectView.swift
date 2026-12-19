@@ -2,7 +2,8 @@ import SwiftUI
 
 struct ProjectView: View {
     @ObservedObject var workspace: Workspace
-    @State private var page: Page? = .overview
+    @State private var page: Page? = .supervisor
+    @State private var lastReadSupervisorTime: Int64 = 0
     @State private var selectedTask: String?
     @State private var showsGoal = false
     @State private var taskDraft: TaskDraft?
@@ -15,11 +16,12 @@ struct ProjectView: View {
     @State private var showsModelRouting = false
 
     private enum Page: String, CaseIterable, Identifiable {
-        case overview, tasks, documents, skills, repository
+        case supervisor, overview, tasks, documents, skills, repository
         var id: Self { self }
 
         var label: String {
             switch self {
+            case .supervisor: "Supervisor"
             case .overview: "Overview"
             case .tasks: "Tasks"
             case .documents: "Documents"
@@ -30,6 +32,7 @@ struct ProjectView: View {
 
         var icon: String {
             switch self {
+            case .supervisor: "person.2.wave.2"
             case .overview: "square.grid.2x2"
             case .tasks: "list.bullet.rectangle"
             case .documents: "books.vertical"
@@ -50,6 +53,11 @@ struct ProjectView: View {
                             .foregroundStyle(page == item ? TramaTheme.accent : TramaTheme.muted)
                     }
                     Spacer(minLength: 4)
+                    if item == .supervisor, unreadSupervisorUpdates > 0 {
+                        Text(unreadSupervisorUpdates.formatted())
+                            .foregroundStyle(TramaTheme.accent)
+                            .accessibilityLabel("\(unreadSupervisorUpdates) unread supervisor updates")
+                    }
                     if item == .tasks, !workspace.tasks.isEmpty {
                         Text(workspace.tasks.count.formatted())
                             .font(TramaTheme.font)
@@ -75,7 +83,9 @@ struct ProjectView: View {
             .navigationSplitViewColumnWidth(min: 155, ideal: 185, max: 220)
         } detail: {
             if let project = workspace.project {
-                switch page ?? .overview {
+                switch page ?? .supervisor {
+                case .supervisor:
+                    SupervisorView(workspace: workspace, openTask: showTask)
                 case .overview:
                     DashboardView(
                         project: project, tasks: workspace.tasks, busy: workspace.busy,
@@ -136,13 +146,16 @@ struct ProjectView: View {
             }
         }
         .onChange(of: workspace.project?.id) {
-            page = .overview
+            page = .supervisor
+            lastReadSupervisorTime = 0
             selectedTask = nil
             gitTab = workspace.project?.proposals?.isEmpty == false ? .branches : .commits
             selectedBranch = nil
             selectedCommit = nil
             showsProjectFiles = false
         }
+        .onChange(of: page) { markSupervisorUpdatesRead() }
+        .onChange(of: workspace.supervisor?.updates.last?.time) { markSupervisorUpdatesRead() }
         .sheet(isPresented: $showsGoal, onDismiss: selectLatestTask) { GoalView(workspace: workspace, draft: taskDraft, openCreatedTask: showTask) }
         .sheet(isPresented: $showsLocalChanges) { LocalChangesView(workspace: workspace) }
         .sheet(isPresented: $showsVerificationProfile) {
@@ -163,6 +176,17 @@ struct ProjectView: View {
             Button("OK") { workspace.errorMessage = nil }
         } message: {
             Text(workspace.errorMessage ?? "")
+        }
+    }
+
+    private var unreadSupervisorUpdates: Int {
+        guard page != .supervisor else { return 0 }
+        return workspace.supervisor?.updates.filter { $0.time > lastReadSupervisorTime }.count ?? 0
+    }
+
+    private func markSupervisorUpdatesRead() {
+        if page == .supervisor, let time = workspace.supervisor?.updates.last?.time {
+            lastReadSupervisorTime = max(lastReadSupervisorTime, time)
         }
     }
 

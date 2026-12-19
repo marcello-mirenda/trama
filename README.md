@@ -2,6 +2,10 @@
 
 Trama is a native macOS workspace for orchestrating software development with Codex and Claude Code. Investigate a problem, turn the findings into a plan, run independent tasks in parallel, and review the results before integrating them into Git. Objectives, agent activity, documents, feedback and verification results stay with the project.
 
+## Work with the supervisor
+
+**Supervisor** is the project's conversation space. Describe the change or question, and the supervisor can clarify the request, delegate work to Codex or Claude Code, and report worker and subagent progress while tasks run. Ask about status, request revisions to reviewed work, or stop and restart a task in the conversation. Open linked tasks for detailed diffs and verification. [Supervisor workflow](docs/using-trama.md#work-with-the-supervisor)
+
 ## From analysis to implementation
 
 | Task type | Deliverable |

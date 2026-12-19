@@ -56,6 +56,8 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux.HandleFunc("DELETE /v1/projects/{id}/tasks/{task}/draft", s.discardPlanned)
 	mux.HandleFunc("POST /v1/projects/{id}/tasks/{task}/draft/restore", s.restorePlanned)
 	mux.HandleFunc("POST /v1/projects/{id}/brainstorm", s.brainstormGoal)
+	mux.HandleFunc("GET /v1/projects/{id}/supervisor", s.supervisor)
+	mux.HandleFunc("POST /v1/projects/{id}/supervisor", s.supervisor)
 	mux.HandleFunc("GET /v1/projects/{id}/commits/{commit}/diff", s.commitDiff)
 	mux.HandleFunc("GET /v1/projects/{id}/proposals/{proposal}/diff", s.branchDiff)
 	mux.HandleFunc("POST /v1/projects/{id}/proposals/{proposal}/merge", s.mergeBranch)
@@ -301,6 +303,10 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusRequestEntityTooLarge, "The editor supports files up to 2 MiB.")
 	case errors.Is(err, repository.ErrFileChanged):
 		problem(w, http.StatusConflict, "The file changed on disk. Copy your edits before reloading it.")
+	case errors.Is(err, goal.ErrSupervisorBusy):
+		problem(w, http.StatusConflict, err.Error())
+	case errors.Is(err, goal.ErrInvalidSupervisorRequest):
+		problem(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, goal.ErrInvalidPrompt):
 		problem(w, http.StatusBadRequest, "Enter an objective of up to 4,096 bytes.")
 	case errors.Is(err, goal.ErrInvalidTaskKind):

@@ -15,6 +15,9 @@ final class Workspace: ObservableObject {
     @Published private(set) var skills: [SkillFile] = []
     @Published private(set) var tasks: [GoalInfo] = []
     @Published private(set) var routingConfigured = false
+    @Published private(set) var supervisor: SupervisorSnapshot?
+    @Published private(set) var supervisorSending = false
+    @Published private(set) var supervisorError: String?
     @Published private(set) var agents: [AgentOption] = []
     @Published private(set) var openPath: String?
     @Published private(set) var busy = false
@@ -36,6 +39,7 @@ final class Workspace: ObservableObject {
     private var daemon: Daemon?
     var repositoryClient: LocalClient? { daemon?.client }
     private var document: FileDocument?
+    private var supervisorMonitor: Task<Void, Never>?
     private var goalMonitors: [String: Task<Void, Never>] = [:]
     private var attemptedProjectRestore = false
 
@@ -112,6 +116,7 @@ final class Workspace: ObservableObject {
             if self.daemon?.isRunning != true {
                 self.daemon = try await Daemon.start()
                 self.stopMonitoringTasks()
+                self.stopMonitoringSupervisor()
                 self.setGoal(nil)
                 self.tasks = []
             }
@@ -219,6 +224,72 @@ final class Workspace: ObservableObject {
             if !Task.isCancelled, self.project?.id == project.id { agents = options }
         } catch {
             if !Task.isCancelled { goalError = error.localizedDescription }
+        }
+    }
+
+    func sendSupervisor(id: String, message: String, agent: String) async -> Bool {
+        guard !hasChanges, !supervisorSending, let project, let client = daemon?.client else { return false }
+        supervisorSending = true
+        supervisorError = nil
+        defer { if self.project?.id == project.id { supervisorSending = false } }
+        do {
+            let state = try await client.sendSupervisor(project: project.id, id: id, message: message, agent: agent)
+            guard self.project?.id == project.id else { return false }
+            applySupervisor(state)
+            return true
+        } catch {
+            if self.project?.id == project.id {
+                supervisorError = error.localizedDescription
+                if let state = try? await client.supervisor(project: project.id), self.project?.id == project.id {
+                    applySupervisor(state)
+                    if state.messages.contains(where: { $0.id == id }) { return true }
+                }
+            }
+            return false
+        }
+    }
+
+    private func monitorSupervisor(projectID: String) {
+        guard supervisorMonitor == nil, let client = daemon?.client else { return }
+        supervisorMonitor = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.project?.id == projectID else { return }
+                do {
+                    let state = try await client.supervisor(project: projectID)
+                    guard !Task.isCancelled, self.project?.id == projectID else { return }
+                    self.applySupervisor(state)
+                    if !self.supervisorSending { self.supervisorError = nil }
+                } catch {
+                    guard !Task.isCancelled, self.project?.id == projectID else { return }
+                    self.supervisorError = error.localizedDescription
+                }
+                let active = self.supervisor?.pending == true || self.tasks.contains { $0.needsMonitoring }
+                do { try await Task.sleep(for: .seconds(active ? 1 : 3)) } catch { return }
+            }
+        }
+    }
+
+    private func stopMonitoringSupervisor() {
+        supervisorMonitor?.cancel()
+        supervisorMonitor = nil
+        supervisor = nil
+        supervisorSending = false
+        supervisorError = nil
+    }
+
+    private func applySupervisor(_ state: SupervisorSnapshot) {
+        if let previous = supervisor, previous.messages.count > state.messages.count { return }
+        supervisor = state
+        for task in state.tasks {
+            guard let current = tasks.first(where: { $0.id == task.id }) else {
+                updateTask(task)
+                continue
+            }
+            if task.updatedAt >= current.updatedAt && task.state != current.state && !current.needsMonitoring {
+                if goal?.id == task.id { setGoal(task) } else { updateTask(task) }
+            } else if current.needsMonitoring {
+                monitorTask(current)
+            }
         }
     }
 
@@ -585,6 +656,7 @@ final class Workspace: ObservableObject {
             localChangesError = nil
             localChangesMessage = nil
             stopMonitoringTasks()
+            stopMonitoringSupervisor()
             setGoal(nil)
         }
         if project?.files != snapshot.files {
@@ -601,6 +673,7 @@ final class Workspace: ObservableObject {
             return task
         }
         for task in tasks { monitorTask(task) }
+        monitorSupervisor(projectID: snapshot.id)
         if let current = goal, let updated = tasks.first(where: { $0.id == current.id }),
            updated.updatedAt > current.updatedAt || updated.state != current.state {
             if proposal?.revision != updated.revision { proposal = nil }

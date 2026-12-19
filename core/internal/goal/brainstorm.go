@@ -64,9 +64,9 @@ func (s *Service) Brainstorm(ctx context.Context, prompt, agentID string, config
 	var output string
 	switch agentID {
 	case "codex":
-		output, err = brainstormCodex(ctx, cancel, directory, input, model)
+		output, err = structuredCodex(ctx, cancel, directory, input, model, brainstormSchema, "Codex could not analyze the objective.")
 	case "claude":
-		output, err = brainstormClaude(ctx, directory, input, model)
+		output, err = structuredClaude(ctx, directory, input, model, brainstormSchema, "Claude Code could not analyze the objective.")
 	default:
 		return nil, ErrUnknownAgent
 	}
@@ -83,13 +83,13 @@ func (s *Service) Brainstorm(ctx context.Context, prompt, agentID string, config
 	return parseBrainstormQuestions(output)
 }
 
-func brainstormCodex(ctx context.Context, cancel context.CancelFunc, directory, input string, model ModelSettings) (string, error) {
+func structuredCodex(ctx context.Context, cancel context.CancelFunc, directory, input string, model ModelSettings, outputSchema string, fallback runnerFailure) (string, error) {
 	runner, err := resolveCodex()
 	if err != nil {
 		return "", err
 	}
-	schema := filepath.Join(directory, "questions.json")
-	if err := os.WriteFile(schema, []byte(brainstormSchema), 0600); err != nil {
+	schema := filepath.Join(directory, "response.json")
+	if err := os.WriteFile(schema, []byte(outputSchema), 0600); err != nil {
 		return "", err
 	}
 	args := []string{
@@ -102,17 +102,17 @@ func brainstormCodex(ctx context.Context, cancel context.CancelFunc, directory, 
 	cmd := localCommand(ctx, runner.Executable, args...)
 	cmd.Dir = directory
 	cmd.Stdin = strings.NewReader(input)
-	return runCodexCommand(ctx, cancel, cmd, func(ActivityUpdate) {}, "Codex could not analyze the objective.")
+	return runCodexCommand(ctx, cancel, cmd, func(ActivityUpdate) {}, fallback, true)
 }
 
-func brainstormClaude(ctx context.Context, directory, input string, model ModelSettings) (string, error) {
+func structuredClaude(ctx context.Context, directory, input string, model ModelSettings, outputSchema string, fallback runnerFailure) (string, error) {
 	runner, err := resolveClaude()
 	if err != nil {
 		return "", err
 	}
 	runner.execution.Primary = model
 	cmd, bedrock := runner.command(ctx, directory,
-		"-p", "--output-format", "json", "--json-schema", brainstormSchema, "--no-session-persistence",
+		"-p", "--output-format", "json", "--json-schema", outputSchema, "--no-session-persistence",
 		"--restricted", "--permission-mode", "dontAsk", "--strict-mcp-config", "--mcp-config", `{"mcpServers":{}}`,
 		"--settings", `{"disableAllHooks":true}`, "--tools", "", "--disallowedTools", "mcp__*")
 	cmd.Stdin = strings.NewReader(input)
@@ -126,7 +126,7 @@ func brainstormClaude(ctx context.Context, directory, input string, model ModelS
 	decodeErr := json.Unmarshal(stdout.buffer.Bytes(), &result)
 	if runErr != nil || decodeErr != nil || result.Subtype != "success" || result.IsError {
 		diagnostic := strings.Join(result.Errors, "\n") + "\n" + result.Result + "\n" + stderr.buffer.String()
-		return "", claudeError(diagnostic, bedrock, "Claude Code could not analyze the objective.")
+		return "", claudeError(diagnostic, bedrock, fallback)
 	}
 	return string(result.StructuredOutput), nil
 }

@@ -100,7 +100,7 @@ func (runner CodexRunner) Run(ctx context.Context, directory, prompt string, emi
 		instructions += roleInstructions
 	}
 	cmd.Stdin = strings.NewReader(instructions + routingPrompt + "\n\nObjective:\n" + prompt)
-	message, err := runCodexCommand(ctx, cancel, cmd, emit, "Codex encountered an error. Review the diff for changes made so far.")
+	message, err := runCodexCommand(ctx, cancel, cmd, emit, "Codex encountered an error. Review the diff for changes made so far.", false)
 	if err == nil && message == "" {
 		message = "Codex finished. Review the diff and test results."
 		if !runner.kind.IsDevelopment() {
@@ -158,7 +158,7 @@ func (runner CodexRunner) reviewRoles(scratch string) ([]string, string, error) 
 	return args, instructions, nil
 }
 
-func runCodexCommand(ctx context.Context, cancel context.CancelFunc, cmd *exec.Cmd, emit func(ActivityUpdate), fallback runnerFailure) (string, error) {
+func runCodexCommand(ctx context.Context, cancel context.CancelFunc, cmd *exec.Cmd, emit func(ActivityUpdate), fallback runnerFailure, structured bool) (string, error) {
 	stderr := &testOutput{}
 	cmd.Stderr = stderr
 	stdout, err := cmd.StdoutPipe()
@@ -180,6 +180,9 @@ func runCodexCommand(ctx context.Context, cancel context.CancelFunc, cmd *exec.C
 	if readErr != nil || waitErr != nil || stream.failed || !stream.completed {
 		return "", codexError(stream.diagnostic+"\n"+stderr.buffer.String(), fallback)
 	}
+	if structured {
+		return stream.rawFinalMessage, nil
+	}
 	return stream.finalMessage, nil
 }
 
@@ -200,14 +203,15 @@ func codexError(diagnostic string, fallback runnerFailure) error {
 }
 
 type codexStream struct {
-	finalMessage string
-	diagnostic   string
-	completed    bool
-	failed       bool
-	spawns       map[string]*ActivityUpdate
-	subagents    map[string]*ActivityUpdate
-	commands     map[string]string
-	model        string
+	finalMessage    string
+	rawFinalMessage string
+	diagnostic      string
+	completed       bool
+	failed          bool
+	spawns          map[string]*ActivityUpdate
+	subagents       map[string]*ActivityUpdate
+	commands        map[string]string
+	model           string
 }
 
 type codexEvent struct {
@@ -278,6 +282,10 @@ func (stream *codexStream) consume(event codexEvent, roots []string, emit func(A
 		case "agent_message":
 			if summary := displayText(event.Item.Text, 6000); summary != "" {
 				stream.finalMessage = summary
+				stream.rawFinalMessage = ""
+				if len(event.Item.Text) <= maxResultBytes {
+					stream.rawFinalMessage = event.Item.Text
+				}
 				emit(ActivityUpdate{Kind: "message", Message: displayText(summary, 1200)})
 			}
 		case "file_change":

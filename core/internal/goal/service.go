@@ -170,25 +170,27 @@ type execution struct {
 }
 
 type Service struct {
-	runner     Runner
-	mu         sync.Mutex
-	restoreMu  sync.Mutex
-	planMu     sync.Mutex
-	goals      map[string]*execution
-	starts     sync.WaitGroup
-	runs       sync.WaitGroup
-	closed     bool
-	dataRoot   string
-	routingKey string
-	runContext context.Context
-	stopRuns   context.CancelFunc
+	runner       Runner
+	mu           sync.Mutex
+	restoreMu    sync.Mutex
+	planMu       sync.Mutex
+	supervisorMu sync.Mutex
+	supervising  map[string]bool
+	goals        map[string]*execution
+	starts       sync.WaitGroup
+	runs         sync.WaitGroup
+	closed       bool
+	dataRoot     string
+	routingKey   string
+	runContext   context.Context
+	stopRuns     context.CancelFunc
 }
 
 func New(runner Runner, dataRoot string) *Service {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Service{
 		runner: runner, dataRoot: dataRoot, routingKey: strings.TrimSpace(os.Getenv("TYPESAFE_API_KEY")), goals: make(map[string]*execution),
-		runContext: ctx, stopRuns: cancel,
+		runContext: ctx, stopRuns: cancel, supervising: make(map[string]bool),
 	}
 }
 
@@ -525,9 +527,11 @@ func (g *execution) finishActivity(state string) {
 		return
 	}
 	g.info.Activity = slices.Clone(g.info.Activity)
+	now := time.Now().UnixMilli()
 	for i, event := range g.info.Activity {
 		if event.State == running {
 			g.info.Activity[i].State = state
+			g.info.Activity[i].FinishedAt = now
 		}
 	}
 }

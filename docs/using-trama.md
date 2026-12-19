@@ -4,11 +4,21 @@ Choose **View → Theme → Light** or **Black** to change the app and editor to
 
 ## Open a project
 
-Choose **Open Project** (⌘O) and select a folder inside a local Git repository. The overview shows the project analysis and recent tasks. On the first open, Trama writes an `Analysis.md` with the README overview, repository structure, likely entry points, toolchains, build and CI files, and detected tests. Subsequent visits load that report. Use **Regenerate** to update it from the current working tree or **Show Markdown** to reveal the file in Finder.
+Choose **Open Project** (⌘O) and select a folder inside a local Git repository. The project opens in **Supervisor**. **Overview** shows the project analysis and recent tasks. On the first open, Trama writes an `Analysis.md` with the README overview, repository structure, likely entry points, toolchains, build and CI files, and detected tests. Subsequent visits load that report. Use **Regenerate** to update it from the current working tree or **Show Markdown** to reveal the file in Finder.
 
 **Run and test locally** shows the currently detected setup, startup command, local URL and test command. Trama checks the current project on refresh, including after merging changes. Regenerating the Markdown also documents these commands in `Analysis.md`.
 
 To start a project from scratch, choose **New Project** (⌘N) and select or create an empty folder. Trama runs `git init` and creates an empty initial commit using your Git identity so you can start a task immediately. If Git cannot create the commit, configure your Git name and email and use **Local Changes** to create the first commit.
+
+## Work with the supervisor
+
+Open **Supervisor** to talk to a project-level agent. Choose Codex or Claude Code in the header, then describe what you need in the message field. The supervisor can clarify requirements, start one or more independent tasks, start a planned task, and answer questions about current progress. For example, ask it to investigate a bug, implement a fix, or explain which reviewers are still running. If Jev is configured, it selects a model for the supervisor's reply and for delegated work.
+
+The conversation remains available while workers run. The supervisor reports task assignments, agent messages, subagent starts and results, model choices, verification, errors and proposals ready for review as Trama records them. The active task strip and the task links in updates lead to the underlying task detail. The Supervisor entry shows unread updates while you are on another project page.
+
+Ask the supervisor to stop or restart a specific task, or request a revision after its worker has finished. Feedback on a running worker can be applied when it reaches review. The supervisor launches work through the normal isolated worktrees, task prerequisites and review workflow. Accept or merge proposals in the task review and repository views.
+
+User and supervisor messages are saved locally for each project. Recent progress is reconstructed from the existing task activity when you reopen the project. If a supervisor response was interrupted by quitting, the conversation retains the request and its existing tasks, and lets you continue without automatically starting duplicate work.
 
 ## Start and review a task
 

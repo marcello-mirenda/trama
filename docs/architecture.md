@@ -26,6 +26,7 @@ The app starts `tramad` and sends a per-launch random token over a pipe. The dae
 | Read or save a project file | `GET` or `PUT /v1/projects/{id}/files?path=…` |
 | List available agents and project skill options | `GET /v1/agents?projectId=<id>` |
 | Start a task | `POST /v1/goals` |
+| Read supervisor chat and progress, or submit a turn | `GET` or `POST /v1/projects/{id}/supervisor` |
 | Inspect the proposal | `GET /v1/goals/{id}/diff` |
 | Compare two reviewed revisions | `GET /v1/goals/{id}/comparison?from=…&revision=…` |
 | Continue the task or build a local preview | POST /v1/goals/{id}/revise with revision and feedback, or POST /v1/goals/{id}/preview with revision |
@@ -66,6 +67,12 @@ New tasks use an automatic execution setting. The daemon snapshots the current T
 
 For native subagents, the daemon exposes a per-run loopback MCP endpoint containing only the model-selection tool. The CLI receives an instruction to ask for a decision with each delegated prompt and use the returned model for that spawn. No project configuration files are modified. The endpoint closes at the end of the run. The native CLI controls subagent creation, so selection is advisory if an agent bypasses the tool or the CLI overrides its model. Activity records the routing decision, confidence and CLI-reported model. Restarts and feedback rerun automatic selection, while archived legacy settings remain readable and legacy API clients can replay their saved execution configuration. [TypeSafe API](https://api.typesafe.ai/docs)
 
+
+## Project supervisor
+
+The supervisor is a conversational coordinator running through a tool-free structured CLI invocation. Every turn receives recent conversation, the current project metadata, available workers and recorded task states. The optional Jev router selects the model for the supervisor's reply. The result contains a response and a bounded set of typed actions to start a new or planned task, request a revision, stop, or restart a worker. The daemon validates task IDs against the project and dispatches through the existing goal service. The supervisor uses the normal review and worktree lifecycle.
+
+A project stores its conversation in `Supervisor.json` alongside task archives. Submission records a request ID and the pending user message before starting an asynchronous supervisor turn. Repeated request IDs return the existing conversation. A previous daemon's pending turn is recorded as interrupted during recovery. The progress feed derives stable milestones from task activity, including subagent starts and finishes and verification results. The macOS workspace polls supervisor state while the project is open and keeps its existing task monitors active, so conversation and progress continue while other project pages are displayed.
 
 ## Adapter behavior and future work
 

@@ -225,6 +225,15 @@ struct LocalClient {
         try await request("GET", "/v1/agents", queryItems: [URLQueryItem(name: "projectId", value: project)])
     }
 
+    func supervisor(project: String) async throws -> SupervisorSnapshot {
+        try await request("GET", "/v1/projects/\(project)/supervisor")
+    }
+
+    func sendSupervisor(project: String, id: String, message: String, agent: String) async throws -> SupervisorSnapshot {
+        try await request("POST", "/v1/projects/\(project)/supervisor",
+                          body: JSONEncoder().encode(["id": id, "message": message, "agentId": agent]))
+    }
+
     func brainstorm(project: String, prompt: String, agent: String, execution: ExecutionSettings?, kind: TaskKind) async throws -> [String] {
         let body = try JSONEncoder().encode(BrainstormRequest(prompt: prompt, agentId: agent, execution: execution, kind: kind))
         return try await request("POST", "/v1/projects/\(project)/brainstorm", body: body, timeout: 100)
