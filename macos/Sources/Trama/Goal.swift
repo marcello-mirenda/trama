@@ -159,6 +159,7 @@ struct GoalInfo: Decodable, Identifiable {
     let reviewComments: [ReviewComment]?
     let savedDiff: Proposal?
     var checkResults: [CheckResult]?
+    let automaticFixes: Int?
 
     var checksRunning: Bool { checkResults?.contains { $0.result.status.isInProgress } == true }
     var taskKind: TaskKind { kind ?? .development }
@@ -314,6 +315,8 @@ struct Verification: Decodable {
 struct VerificationProfile: Codable {
     var automatic = false
     var checks: [ProfileCheck] = []
+    var reviewAgent: String?
+    var fixAttempts: Int?
 }
 
 struct ProfileCheck: Identifiable, Codable {

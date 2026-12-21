@@ -77,7 +77,7 @@ struct ReviewPatchView: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .font(TramaTheme.font)
+        .font(TramaTheme.mono)
         .foregroundStyle(TramaTheme.muted)
         .frame(minHeight: 18, alignment: .leading)
     }

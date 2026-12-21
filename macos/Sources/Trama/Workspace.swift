@@ -227,13 +227,14 @@ final class Workspace: ObservableObject {
         }
     }
 
-    func sendSupervisor(id: String, message: String, agent: String) async -> Bool {
+    func sendSupervisor(id: String, message: String, agent: String, attachments: [SupervisorAttachment]) async -> Bool {
         guard !hasChanges, !supervisorSending, let project, let client = daemon?.client else { return false }
         supervisorSending = true
         supervisorError = nil
         defer { if self.project?.id == project.id { supervisorSending = false } }
         do {
-            let state = try await client.sendSupervisor(project: project.id, id: id, message: message, agent: agent)
+            let state = try await client.sendSupervisor(project: project.id, id: id, message: message, agent: agent,
+                                                        attachments: attachments)
             guard self.project?.id == project.id else { return false }
             applySupervisor(state)
             return true
@@ -690,7 +691,7 @@ final class Workspace: ObservableObject {
 
     private func mergeGoal(_ latest: GoalInfo) {
         if let current = tasks.first(where: { $0.id == latest.id }),
-           current.updatedAt > latest.updatedAt || (current.state != .running && latest.state == .running) {
+           current.updatedAt > latest.updatedAt {
             return
         }
         if goal?.id == latest.id {

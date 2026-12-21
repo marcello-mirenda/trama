@@ -99,6 +99,7 @@ type Info struct {
 	ReviewComments     []ReviewComment         `json:"reviewComments,omitempty"`
 	CheckResults       []CheckResult           `json:"checkResults,omitempty"`
 	AutomaticRevisions []string                `json:"automaticRevisions,omitempty"`
+	AutomaticFixes     int                     `json:"automaticFixes,omitempty"`
 }
 
 type Agent struct {
@@ -412,7 +413,7 @@ func (s *Service) run(ctx context.Context, g *execution, runner Runner, restarti
 		if update.transient {
 			if g.info.LiveActivity != update.Message {
 				g.info.LiveActivity = update.Message
-				g.info.UpdatedAt = time.Now().UnixMilli()
+				g.info.UpdatedAt = max(g.info.UpdatedAt+1, time.Now().UnixMilli())
 			}
 			return
 		}
@@ -496,7 +497,7 @@ func (g *execution) addEvent(update ActivityUpdate) {
 				finishedAt = now
 			}
 			g.info.Activity[i] = Activity{ID: old.ID, Time: old.Time, FinishedAt: finishedAt, ActivityUpdate: update}
-			g.info.UpdatedAt = now
+			g.info.UpdatedAt = max(g.info.UpdatedAt+1, now)
 			return
 		}
 	}
@@ -518,7 +519,7 @@ func (g *execution) addEvent(update ActivityUpdate) {
 		update.Message = "Shell command"
 	}
 	g.nextEvent++
-	g.info.UpdatedAt = now
+	g.info.UpdatedAt = max(g.info.UpdatedAt+1, now)
 	g.info.Activity = append(g.info.Activity, Activity{ID: g.nextEvent, Time: now, ActivityUpdate: update})
 }
 
@@ -697,7 +698,7 @@ func (s *Service) MarkMerged(project *repository.Project, result repository.Merg
 		if result.Commit != "" {
 			info.MergeCommit = result.Commit
 		}
-		info.UpdatedAt = time.Now().UnixMilli()
+		info.UpdatedAt = max(info.UpdatedAt+1, time.Now().UnixMilli())
 		s.record(info)
 	}
 	if g, err := s.lookup(proposal.ID); err == nil && g.key == project.RepositoryKey() {
@@ -795,7 +796,7 @@ func (s *Service) finish(g *execution, state string) Info {
 	g.info.State = state
 	g.info.SavedDiff = nil
 	g.info.ReviewComments = withoutDrafts(g.info.ReviewComments)
-	g.info.UpdatedAt = time.Now().UnixMilli()
+	g.info.UpdatedAt = max(g.info.UpdatedAt+1, time.Now().UnixMilli())
 	s.record(&g.info)
 	return g.info
 }

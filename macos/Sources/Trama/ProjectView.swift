@@ -2,9 +2,14 @@ import SwiftUI
 
 struct ProjectView: View {
     @ObservedObject var workspace: Workspace
+    @Binding var showsCommandPalette: Bool
     @State private var page: Page? = .supervisor
+    @State private var supervisorDraft = SupervisorDraft()
+    @AppStorage("taskPresentation") private var taskPresentation: TaskPresentation = .board
+    @State private var paletteSelection: CommandPaletteItem?
     @State private var lastReadSupervisorTime: Int64 = 0
     @State private var selectedTask: String?
+    @State private var reviewTask: String?
     @State private var showsGoal = false
     @State private var taskDraft: TaskDraft?
     @State private var gitTab: GitPaneTab = .commits
@@ -78,14 +83,14 @@ struct ProjectView: View {
             .listStyle(.sidebar)
             .scrollContentBackground(.hidden)
             .background(TramaTheme.sidebar)
-            .disabled(workspace.project == nil)
+            .disabled(workspace.project == nil || workspace.busy)
             .navigationTitle("Trama")
             .navigationSplitViewColumnWidth(min: 155, ideal: 185, max: 220)
         } detail: {
             if let project = workspace.project {
                 switch page ?? .supervisor {
                 case .supervisor:
-                    SupervisorView(workspace: workspace, openTask: showTask)
+                    SupervisorView(workspace: workspace, draft: $supervisorDraft, openTask: showTask, openFile: showFile)
                 case .overview:
                     DashboardView(
                         project: project, tasks: workspace.tasks, busy: workspace.busy,
@@ -95,8 +100,15 @@ struct ProjectView: View {
                         configureVerification: { showsVerificationProfile = true }
                     )
                 case .tasks:
-                    TaskHistoryView(workspace: workspace, selection: $selectedTask, newGoal: openGoal,
-                                    openGoal: openExistingGoal)
+                    if let reviewTask, workspace.goal?.id == reviewTask {
+                        GoalView(workspace: workspace, openCreatedTask: showTask,
+                                 closeTask: closeReview, showRepository: showReviewedBranch,
+                                 newTask: openGoal)
+                            .id(reviewTask)
+                    } else {
+                        TaskHistoryView(workspace: workspace, selection: $selectedTask, presentation: $taskPresentation,
+                                        newGoal: openGoal, openGoal: openExistingGoal, openBranch: showBranch)
+                    }
                 case .documents:
                     ProjectDocumentsView(workspace: workspace, openTask: showTask)
                 case .skills:
@@ -135,6 +147,9 @@ struct ProjectView: View {
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 if workspace.busy { ProgressView().controlSize(.small) }
+                Button("Command Palette", systemImage: "magnifyingglass") { showsCommandPalette = true }
+                    .disabled(workspace.busy)
+                    .help("Search tasks, files and actions (⌘K)")
                 Button("Refresh project", systemImage: "arrow.clockwise") { workspace.refresh() }
                     .disabled(workspace.project == nil || workspace.busy)
                 Button("Model routing", systemImage: "cpu") { showsModelRouting = true }
@@ -149,6 +164,8 @@ struct ProjectView: View {
             page = .supervisor
             lastReadSupervisorTime = 0
             selectedTask = nil
+            reviewTask = nil
+            supervisorDraft = SupervisorDraft()
             gitTab = workspace.project?.proposals?.isEmpty == false ? .branches : .commits
             selectedBranch = nil
             selectedCommit = nil
@@ -156,6 +173,12 @@ struct ProjectView: View {
         }
         .onChange(of: page) { markSupervisorUpdatesRead() }
         .onChange(of: workspace.supervisor?.updates.last?.time) { markSupervisorUpdatesRead() }
+        .sheet(isPresented: $showsCommandPalette, onDismiss: runPaletteSelection) {
+            CommandPaletteView(items: paletteItems) { item in
+                paletteSelection = item
+                showsCommandPalette = false
+            }
+        }
         .sheet(isPresented: $showsGoal, onDismiss: selectLatestTask) { GoalView(workspace: workspace, draft: taskDraft, openCreatedTask: showTask) }
         .sheet(isPresented: $showsLocalChanges) { LocalChangesView(workspace: workspace) }
         .sheet(isPresented: $showsVerificationProfile) {
@@ -192,39 +215,136 @@ struct ProjectView: View {
 
     private var openSkill: SkillFile? { workspace.openPath.flatMap(SkillFile.init(path:)) }
 
+    private var paletteItems: [CommandPaletteItem] {
+        var items = [
+            CommandPaletteItem(id: "open-project", title: "Open Project", detail: "Action", icon: "folder") {
+                workspace.request(.chooseProject)
+            },
+            CommandPaletteItem(id: "create-project", title: "New Project", detail: "Action", icon: "folder.badge.plus") {
+                workspace.request(.createProject)
+            }
+        ]
+        guard let project = workspace.project else { return items }
+        items += Page.allCases.map { item in
+            CommandPaletteItem(id: "page/\(item.rawValue)", title: item.label, detail: "Go to view", icon: item.icon) {
+                page = item
+                if item == .tasks { closeReview() }
+            }
+        }
+        items += [
+            CommandPaletteItem(id: "new-task", title: "New task", detail: "Action", icon: "plus", action: openGoal),
+            CommandPaletteItem(id: "board", title: "Task board", detail: "Go to view", icon: "rectangle.split.3x1") {
+                closeReview()
+                taskPresentation = .board
+            },
+            CommandPaletteItem(id: "dependencies", title: "Task dependencies", detail: "Go to view", icon: "point.3.connected.trianglepath") {
+                closeReview()
+                taskPresentation = .dependencies
+            },
+            CommandPaletteItem(id: "refresh", title: "Refresh project", detail: "Action", icon: "arrow.clockwise", action: workspace.refresh),
+            CommandPaletteItem(id: "local-changes", title: "Local Changes", detail: "Action", icon: "circle.lefthalf.filled") {
+                showsLocalChanges = true
+            },
+            CommandPaletteItem(id: "verification", title: "Verification profile", detail: "Settings", icon: "checklist") {
+                showsVerificationProfile = true
+            },
+            CommandPaletteItem(id: "routing", title: "Model routing", detail: "Settings", icon: "cpu") {
+                showsModelRouting = true
+            }
+        ]
+        items += workspace.tasks.map { task in
+            CommandPaletteItem(id: "task/\(task.id)", title: task.displayTitle,
+                               detail: "Task · \(task.statusLabel) · \(task.agentName)", icon: task.statusIcon) {
+                showTask(task.id)
+            }
+        }
+        items += project.files.map { path in
+            CommandPaletteItem(id: "file/\(path)", title: (path as NSString).lastPathComponent,
+                               detail: path, icon: "doc.text") { showFile(path) }
+        }
+        return items
+    }
+
+    private func runPaletteSelection() {
+        let selection = paletteSelection
+        paletteSelection = nil
+        guard !workspace.busy else { return }
+        selection?.action()
+    }
+
+    private func showFile(_ path: String) {
+        guard !workspace.busy else { return }
+        showsProjectFiles = true
+        page = .repository
+        if workspace.openPath != path { workspace.request(.openFile(path)) }
+    }
+
     private func openGoal() {
+        guard !workspace.busy else { return }
         taskDraft = nil
+        reviewTask = nil
         workspace.newGoal()
         showsGoal = true
     }
 
     private func openExistingGoal(_ id: String) {
+        guard !workspace.busy else { return }
         taskDraft = nil
         if let task = workspace.tasks.first(where: { $0.id == id }), task.state == .planned {
             taskDraft = TaskDraft(task: task)
+            reviewTask = nil
             workspace.newGoal()
+            showsGoal = true
         } else {
             workspace.openTask(id)
+            if workspace.goal?.id == id {
+                selectedTask = id
+                reviewTask = id
+                page = .tasks
+            }
         }
-        showsGoal = true
     }
 
     private func showTask(_ id: String) {
+        guard let task = workspace.tasks.first(where: { $0.id == id }) else { return }
         selectedTask = id
         page = .tasks
+        if task.state == .queued {
+            showBranch(id)
+        } else if workspace.goal?.id == id && task.state.isOpen {
+            reviewTask = id
+        } else if !workspace.busy && task.state.isOpen {
+            openExistingGoal(id)
+        } else {
+            reviewTask = nil
+            taskPresentation = .list
+            if !workspace.busy { workspace.newGoal() }
+        }
     }
 
     private func selectLatestTask() {
         guard let goal = workspace.goal else { return }
-        defer { workspace.newGoal() }
-        if goal.state == .queued {
-            gitTab = .branches
-            selectedBranch = goal.id
-            showsProjectFiles = false
-            page = .repository
-        } else {
-            showTask(goal.id)
-        }
+        showTask(goal.id)
+    }
+
+    private func closeReview() {
+        workspace.newGoal()
+        reviewTask = nil
+        page = .tasks
+    }
+
+    private func showReviewedBranch() {
+        guard let goal = workspace.goal else { return }
+        showBranch(goal.id)
+    }
+
+    private func showBranch(_ id: String) {
+        gitTab = .branches
+        selectedBranch = id
+        showsProjectFiles = false
+        reviewTask = nil
+        if !workspace.busy { workspace.newGoal() }
+        page = .repository
     }
 
     private var showDiscard: Binding<Bool> {

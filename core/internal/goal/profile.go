@@ -21,8 +21,10 @@ var (
 const MaxProfileChecks = 32
 
 type VerificationProfile struct {
-	Automatic bool           `json:"automatic"`
-	Checks    []ProfileCheck `json:"checks"`
+	Automatic   bool           `json:"automatic"`
+	Checks      []ProfileCheck `json:"checks"`
+	ReviewAgent string         `json:"reviewAgent,omitempty"`
+	FixAttempts int            `json:"fixAttempts,omitempty"`
 }
 
 type ProfileCheck struct {
@@ -78,7 +80,9 @@ func (s *Service) SaveProfile(projectID string, profile VerificationProfile) (Ve
 }
 
 func (p *VerificationProfile) normalize() error {
-	if len(p.Checks) > MaxProfileChecks {
+	if len(p.Checks) > MaxProfileChecks ||
+		!slices.Contains([]string{"", "codex", "claude"}, p.ReviewAgent) ||
+		p.FixAttempts < 0 || p.FixAttempts > 3 {
 		return ErrInvalidProfile
 	}
 	if p.Checks == nil {

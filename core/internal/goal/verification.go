@@ -68,7 +68,7 @@ func (s *Service) Verify(ctx context.Context, id, command string) (Info, error) 
 	}
 	result := verify(context.WithValue(ctx, worktreeLeaseKey{}, g.worktree.Lease()), g.worktree.Directory(), command, revision)
 	g.info.Verification = &result
-	g.info.UpdatedAt = result.FinishedAt
+	g.info.UpdatedAt = max(g.info.UpdatedAt+1, result.FinishedAt)
 	s.record(&g.info)
 	return g.info, nil
 }

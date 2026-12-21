@@ -94,7 +94,7 @@ func (s *Service) Preview(ctx context.Context, id, revision, command, address st
 		}
 	}
 	g.info.Build = &result
-	g.info.UpdatedAt = result.FinishedAt
+	g.info.UpdatedAt = max(g.info.UpdatedAt+1, result.FinishedAt)
 	s.record(&g.info)
 	return g.info, nil
 }
@@ -113,7 +113,7 @@ func (s *Service) StopPreview(id string) (Info, error) {
 		return Info{}, err
 	}
 	g.info.Build = nil
-	g.info.UpdatedAt = time.Now().UnixMilli()
+	g.info.UpdatedAt = max(g.info.UpdatedAt+1, time.Now().UnixMilli())
 	s.record(&g.info)
 	return g.info, nil
 }

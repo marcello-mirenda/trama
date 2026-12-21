@@ -155,10 +155,11 @@ private struct ActivityLine: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
                 Text(event.message)
-                    .font(event.kind == "check" || event.failed ? TramaTheme.emphasis : TramaTheme.font)
+                    .font(event.kind == "message" ? TramaTheme.font : TramaTheme.mono)
+                    .fontWeight(event.kind == "check" || event.failed ? .semibold : .regular)
                     .textSelection(.enabled)
                 if let detail = event.detail {
-                    Text(detail).font(TramaTheme.font).foregroundStyle(TramaTheme.muted).textSelection(.enabled)
+                    Text(detail).font(TramaTheme.mono).foregroundStyle(TramaTheme.muted).textSelection(.enabled)
                 }
                 if let model = event.model {
                     Text(model).font(TramaTheme.font).foregroundStyle(TramaTheme.muted).textSelection(.enabled)
@@ -208,7 +209,7 @@ private struct ActivityLine: View {
                 .font(TramaTheme.emphasis)
                 .foregroundStyle(TramaTheme.muted)
             Text(verbatim: text)
-                .font(TramaTheme.font)
+                .font(TramaTheme.mono)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

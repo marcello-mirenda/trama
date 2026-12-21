@@ -18,7 +18,7 @@ func (s server) supervisor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request goal.SupervisorRequest
-	if !decode(w, r, 32*1024, &request) {
+	if !decode(w, r, 160*1024, &request) {
 		return
 	}
 	state, err := s.goals.SubmitSupervisor(project, request)

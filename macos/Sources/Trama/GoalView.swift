@@ -4,6 +4,9 @@ struct GoalView: View {
     @ObservedObject var workspace: Workspace
     var draft: TaskDraft?
     var openCreatedTask: (String) -> Void = { _ in }
+    var closeTask: (() -> Void)?
+    var showRepository: (() -> Void)?
+    var newTask: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var feedback = ""
     @State private var prompt = ""
@@ -44,14 +47,30 @@ struct GoalView: View {
     private var taskContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(workspace.goal?.state == .review ? "Task review" : "Task")
-                    .font(TramaTheme.emphasis)
+                if closeTask != nil {
+                    Button("Tasks", systemImage: "chevron.left", action: close)
+                        .buttonStyle(TramaButtonStyle.secondary)
+                        .disabled(workspace.busy)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(workspace.goal?.displayTitle ?? "New task")
+                        .font(.headline).lineLimit(2)
+                    if let goal = workspace.goal {
+                        Label(goal.statusLabel, systemImage: goal.statusIcon)
+                            .font(.subheadline).foregroundStyle(TramaTheme.muted)
+                        if let repairs = goal.automaticFixes, repairs > 0 {
+                            Text("\(repairs) automatic repair(s)").font(.caption).foregroundStyle(TramaTheme.muted)
+                        }
+                    }
+                }
                 Spacer()
                 if workspace.busy { ProgressView().controlSize(.small) }
-                Button("Close") { dismiss() }
-                    .buttonStyle(TramaButtonStyle.secondary)
-                    .keyboardShortcut(.cancelAction)
-                    .disabled(workspace.busy)
+                if closeTask == nil {
+                    Button("Close", action: close)
+                        .buttonStyle(TramaButtonStyle.secondary)
+                        .keyboardShortcut(.cancelAction)
+                        .disabled(workspace.busy)
+                }
             }
 
             if let error = workspace.goalError {
@@ -71,8 +90,9 @@ struct GoalView: View {
                 form
             }
         }
-        .padding(22)
-        .frame(minWidth: 680, idealWidth: 760, minHeight: 500, idealHeight: 600)
+        .padding(closeTask == nil ? 22 : 16)
+        .frame(minWidth: closeTask == nil ? 680 : 0, idealWidth: 760,
+               maxWidth: .infinity, minHeight: closeTask == nil ? 500 : 0, idealHeight: 600, maxHeight: .infinity)
         .background(TramaTheme.canvas)
         .interactiveDismissDisabled(workspace.busy)
     }
@@ -124,6 +144,7 @@ struct GoalView: View {
             customPreview = false
             previewStart = ""
             previewAddress = ""
+            if closeTask == nil, workspace.goal != nil { dismiss() }
         }
         .onChange(of: workspace.proposal?.localCommands, initial: true) { previous, current in
             if let current {
@@ -156,11 +177,11 @@ struct GoalView: View {
         } message: {
             Text("Trama will delete the temporary worktree, proposed changes and local preview.")
         }
-        .alert("Tests failed", isPresented: $confirmFailedTests) {
+        .alert("Checks require attention", isPresented: $confirmFailedTests) {
             Button("Cancel", role: .cancel) {}
             Button("Accept anyway") { workspace.acceptProposal(confirmFailedTests: true) }
         } message: {
-            Text("One or more checks for this diff failed or were interrupted.")
+            Text("One or more checks or the independent review for this revision failed or were interrupted.")
         }
     }
 
@@ -596,7 +617,7 @@ struct GoalView: View {
                     Text("Try this revision before accepting it. Trama uses a temporary copy of the reviewed files.")
                         .foregroundStyle(TramaTheme.muted)
                     if let detected = proposal.previewCommand {
-                        Text(verbatim: detected).font(TramaTheme.font).textSelection(.enabled)
+                        Text(verbatim: detected).font(TramaTheme.mono).textSelection(.enabled)
                         if detected.contains("$TRAMA_PORT") {
                             Text("Trama chooses an available loopback port for this preview.")
                                 .foregroundStyle(TramaTheme.muted)
@@ -632,11 +653,11 @@ struct GoalView: View {
                         if let output = build.output, !output.isEmpty {
                             if build.status == .passed {
                                 DisclosureGroup("Preview log") {
-                                    Text(verbatim: output).font(TramaTheme.font).textSelection(.enabled)
+                                    Text(verbatim: output).font(TramaTheme.mono).textSelection(.enabled)
                                         .frame(maxWidth: .infinity, alignment: .leading)
                                 }
                             } else {
-                                Text(verbatim: output).font(TramaTheme.font).textSelection(.enabled)
+                                Text(verbatim: output).font(TramaTheme.mono).textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
@@ -733,7 +754,9 @@ struct GoalView: View {
                 Text("\(branch) → \(goal.branch)")
                     .font(TramaTheme.font).textSelection(.enabled)
                 if let commit = goal.commit { Text(commit).font(TramaTheme.font).textSelection(.enabled) }
-                Button("Show branch in repository") { dismiss() }.buttonStyle(TramaButtonStyle.primary)
+                Button("Show branch in repository") {
+                    if let showRepository { showRepository() } else { dismiss() }
+                }.buttonStyle(TramaButtonStyle.primary)
             } else if let commit = goal.mergeCommit ?? goal.commit {
                 Label("Proposal merged into \(goal.branch)", systemImage: "checkmark.circle")
                     .font(TramaTheme.emphasis)
@@ -751,6 +774,10 @@ struct GoalView: View {
             }
             Spacer()
             Button("New task") {
+                if let newTask {
+                    newTask()
+                    return
+                }
                 prompt = ""
                 kind = .development
                 sourceTaskID = nil
@@ -768,6 +795,10 @@ struct GoalView: View {
     private func navigateToTask(_ id: String) {
         workspace.newGoal()
         openCreatedTask(id)
-        dismiss()
+        if closeTask == nil { dismiss() }
+    }
+
+    private func close() {
+        if let closeTask { closeTask() } else { dismiss() }
     }
 }

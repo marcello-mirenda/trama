@@ -3,8 +3,9 @@ import SwiftUI
 
 enum TramaTheme {
     static let editorFont = bundledFont("IoskeleyMono-Regular", weight: .regular)
-    static let font = Font(editorFont)
-    static let emphasis = Font(bundledFont("IoskeleyMono-SemiBold", weight: .semibold))
+    static let font = Font.system(size: 12)
+    static let emphasis = Font.system(size: 12, weight: .semibold)
+    static let mono = Font(editorFont)
 
     private static func bundledFont(_ name: String, weight: NSFont.Weight) -> NSFont {
         let size: CGFloat = 11

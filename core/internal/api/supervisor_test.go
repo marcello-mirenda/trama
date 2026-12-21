@@ -40,6 +40,7 @@ case "$*" in
                 case "$input" in *'Correctness reviewer running'*) ;; *) exit 1 ;; esac
                 result='{"reply":"The correctness reviewer is running.","actions":[]}' ;;
             *'Implement the color setting'*)
+                case "$input" in *'@README.md'*'palette.txt'*'Color specification: ocean blue'*) ;; *) exit 1 ;; esac
                 result='{"reply":"I will delegate the implementation.","actions":[{"type":"start","agentId":"codex","kind":"development","prompt":"Implement the color setting","taskId":"","skillId":"","sourceTaskId":""}]}' ;;
             *) exit 1 ;;
         esac
@@ -94,7 +95,11 @@ esac
 	if len(initial.Messages) != 0 || initial.Pending {
 		t.Fatalf("unexpected initial state: %+v", initial)
 	}
-	request := goal.SupervisorRequest{ID: strings.Repeat("a", 32), Message: "Implement the color setting", AgentID: "codex"}
+	request := goal.SupervisorRequest{ID: strings.Repeat("a", 32), Message: "Implement the color setting using @README.md", AgentID: "codex",
+		Attachments: []goal.SupervisorAttachment{{Name: "palette.txt", Content: "Color specification: ocean blue"}}}
+	invalid := request
+	invalid.Attachments = []goal.SupervisorAttachment{{Name: "large.txt", Content: strings.Repeat("x", 17*1024)}}
+	goalRequest(t, handler, "POST", path, http.StatusBadRequest, invalid)
 	goalRequest(t, handler, "POST", path, http.StatusOK, request)
 	delegated := await(func(state goal.SupervisorSnapshot) bool { return !state.Pending && len(state.Messages) == 2 })
 	if len(delegated.Tasks) != 1 || len(delegated.Messages[1].TaskIDs) != 1 || delegated.Messages[1].TaskIDs[0] != delegated.Tasks[0].ID {
@@ -151,6 +156,9 @@ esac
 		return update.Kind == "subagent" && update.State == "succeeded"
 	}) {
 		t.Fatalf("supervisor history did not survive reopening: %+v", recovered)
+	}
+	if !slices.Equal(recovered.Messages[0].Attachments, request.Attachments) || recovered.Messages[0].Text != request.Message {
+		t.Fatalf("supervisor did not preserve the attachment and reference: %+v", recovered.Messages[0])
 	}
 	goalRequest(t, reopened, "POST", "/v1/goals/"+id+"/discard", http.StatusOK, nil)
 	assertOriginal(t, root, base)

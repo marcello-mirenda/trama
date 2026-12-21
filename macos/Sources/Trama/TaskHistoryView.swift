@@ -1,12 +1,17 @@
 import SwiftUI
 
+enum TaskPresentation: String, CaseIterable {
+    case board = "Board", list = "List", dependencies = "Dependencies"
+}
+
 struct TaskHistoryView: View {
     @ObservedObject var workspace: Workspace
     @Binding var selection: String?
+    @Binding var presentation: TaskPresentation
     let newGoal: () -> Void
     let openGoal: (String) -> Void
+    let openBranch: (String) -> Void
     @State private var filter: Filter = .all
-
     private enum Filter: String, CaseIterable {
         case all = "All", planned = "Planned", active = "Active", completed = "Completed"
     }
@@ -35,7 +40,7 @@ struct TaskHistoryView: View {
                     Text("\(running) running").font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                 }
                 Spacer()
-                if filter == .planned, !workspace.readyDrafts.isEmpty {
+                if (presentation != .list || filter == .planned), !workspace.readyDrafts.isEmpty {
                     Button("Start \(workspace.readyDrafts.count) ready", systemImage: "play.fill") {
                         workspace.startReadyDrafts { id in
                             filter = .active
@@ -51,13 +56,29 @@ struct TaskHistoryView: View {
                     .disabled(workspace.busy)
             }
             .padding(18)
-            Picker("Filter tasks", selection: $filter) {
-                ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            HStack(spacing: 12) {
+                Picker("Task view", selection: $presentation) {
+                    ForEach(TaskPresentation.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                .frame(maxWidth: 320)
+                Spacer()
+                if presentation == .list {
+                    Picker("Filter tasks", selection: $filter) {
+                        ForEach(Filter.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented).labelsHidden()
+                    .frame(maxWidth: 320)
+                }
             }
-            .pickerStyle(.segmented).labelsHidden().padding(.horizontal, 18).padding(.bottom, 12)
+            .padding(.horizontal, 18).padding(.bottom, 12)
             TramaDivider()
 
-            if visibleTasks.isEmpty {
+            if presentation == .board {
+                TaskBoardView(workspace: workspace, selectTask: selectFromBoard)
+            } else if presentation == .dependencies {
+                TaskDependenciesView(workspace: workspace, selectTask: selectFromBoard)
+            } else if visibleTasks.isEmpty {
                 ContentUnavailableView("No \(filter == .all ? "" : filter.rawValue.lowercased() + " ")tasks", systemImage: "list.bullet.rectangle")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -72,6 +93,7 @@ struct TaskHistoryView: View {
 
                     if let task = workspace.tasks.first(where: { $0.id == selection }) {
                         TaskDetailPane(workspace: workspace, task: task, openGoal: { openGoal(task.id) },
+                                       openBranch: { openBranch(task.id) },
                                        selectTask: { filter = .all; selection = $0 }).id(task.id)
                             .frame(minWidth: 280, maxWidth: .infinity)
                     } else {
@@ -95,6 +117,18 @@ struct TaskHistoryView: View {
             if let selection, !visibleTasks.contains(where: { $0.id == selection }) && filter != .all {
                 self.selection = visibleTasks.first?.id
             }
+        }
+    }
+
+    private func selectFromBoard(_ id: String) {
+        selection = id
+        if workspace.tasks.contains(where: { $0.id == id && $0.state.isOpen }) {
+            openGoal(id)
+        } else if workspace.tasks.contains(where: { $0.id == id && $0.state == .queued }) {
+            openBranch(id)
+        } else {
+            filter = .all
+            presentation = .list
         }
     }
 }
@@ -137,6 +171,7 @@ private struct TaskDetailPane: View {
     @ObservedObject var workspace: Workspace
     let task: GoalInfo
     let openGoal: () -> Void
+    let openBranch: () -> Void
     let selectTask: (String) -> Void
     @State private var loaded: GoalInfo?
     @State private var error: String?
@@ -182,6 +217,11 @@ private struct TaskDetailPane: View {
                         Label("Ready to start", systemImage: "checkmark.circle")
                             .foregroundStyle(TramaTheme.success)
                     }
+                }
+                if task.state == .queued {
+                    Button("Open branch", systemImage: "arrow.triangle.branch", action: openBranch)
+                        .buttonStyle(TramaButtonStyle.primary)
+                        .disabled(workspace.busy)
                 }
                 if task.state == .discarded, task.sourceItem != nil, task.baseCommit.isEmpty {
                     Button("Restore draft", systemImage: "arrow.uturn.backward") { workspace.restorePlanned(task) }
@@ -461,10 +501,10 @@ struct VerificationDetails: View {
                     Label("This result is for a previous diff.", systemImage: "arrow.clockwise")
                         .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                 }
-                Text(verification.command).font(TramaTheme.font).textSelection(.enabled)
+                Text(verification.command).font(TramaTheme.mono).textSelection(.enabled)
                 if let output = verification.output, !output.isEmpty {
                     Text(verbatim: output)
-                        .font(TramaTheme.font)
+                        .font(TramaTheme.mono)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(10)

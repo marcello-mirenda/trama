@@ -78,7 +78,7 @@ func (s *Service) RunChecks(ctx context.Context, id, revision, checkID string) (
 	if len(checks) == 0 {
 		return Info{}, ErrNoChecks
 	}
-	if err := s.startChecks(g, revision, checks, false); err != nil {
+	if err := s.startChecks(g, revision, checks, nil); err != nil {
 		return Info{}, err
 	}
 	return g.info, nil
@@ -103,17 +103,20 @@ func (s *Service) automaticChecks(g *execution) {
 		return
 	}
 	checks := profile.selectedChecks("", true)
-	if len(checks) == 0 {
+	if g.info.Outcome != "completed" {
+		profile.ReviewAgent, profile.FixAttempts = "", 0
+	}
+	if len(checks) == 0 && profile.ReviewAgent == "" {
 		return
 	}
-	if err := s.startChecks(g, revision, checks, true); err != nil && !errors.Is(err, ErrServiceClosed) {
+	if err := s.startChecks(g, revision, checks, profile); err != nil && !errors.Is(err, ErrServiceClosed) {
 		log.Printf("start automatic verification: %v", err)
 	}
 }
 
 // Persist the scheduled steps and automatic revision marker before launching
 // any commands, so a restart never implicitly repeats an interrupted run.
-func (s *Service) startChecks(g *execution, revision string, checks []ProfileCheck, automatic bool) error {
+func (s *Service) startChecks(g *execution, revision string, checks []ProfileCheck, profile *VerificationProfile) error {
 	if g.info.ChecksRunning() {
 		return ErrChecksRunning
 	}
@@ -129,8 +132,11 @@ func (s *Service) startChecks(g *execution, revision string, checks []ProfileChe
 		updated.putCheck(CheckResult{CheckID: check.ID, Name: check.Name,
 			Result: Verification{Command: check.Command, Revision: revision, Status: queued}})
 	}
-	if automatic {
+	if profile != nil {
 		updated.AutomaticRevisions = append(slices.Clone(updated.AutomaticRevisions), revision)
+		if profile.ReviewAgent != "" {
+			updated.putCheck(reviewCheck(revision, profile.ReviewAgent, queued))
+		}
 	}
 	if err := s.record(&updated); err != nil {
 		s.runs.Done()
@@ -139,26 +145,25 @@ func (s *Service) startChecks(g *execution, revision string, checks []ProfileChe
 	g.info = updated
 	go func() {
 		defer s.runs.Done()
-		s.runChecks(g, revision, checks)
+		s.runChecks(g, revision, checks, profile)
 	}()
 	return nil
 }
 
-func (s *Service) runChecks(g *execution, revision string, checks []ProfileCheck) {
+func (s *Service) runChecks(g *execution, revision string, checks []ProfileCheck, profile *VerificationProfile) {
 	ctx := context.WithValue(s.runContext, worktreeLeaseKey{}, g.worktree.Lease())
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	for _, check := range checks {
-		g.mu.Lock()
 		if ctx.Err() != nil {
 			g.info.interruptChecks("Verification stopped before the check could run.")
 			s.record(&g.info)
-			g.mu.Unlock()
 			return
 		}
 		tree, err := g.worktree.Tree(ctx)
 		if err != nil || tree != revision {
 			g.info.interruptChecks("The worktree changed before the check could run.")
 			s.refreshAfterCheck(g)
-			g.mu.Unlock()
 			return
 		}
 		result := CheckResult{CheckID: check.ID, Name: check.Name,
@@ -177,18 +182,18 @@ func (s *Service) runChecks(g *execution, revision string, checks []ProfileCheck
 			g.info.putCheck(result)
 			g.info.interruptChecks("The worktree changed before the check could run.")
 			s.refreshAfterCheck(g)
-			g.mu.Unlock()
 			return
 		}
 		g.info.putCheck(result)
 		if ctx.Err() != nil {
 			g.info.interruptChecks("Verification stopped before the check could run.")
 			s.record(&g.info)
-			g.mu.Unlock()
 			return
 		}
 		s.record(&g.info)
-		g.mu.Unlock()
+	}
+	if profile != nil {
+		s.completeAutomaticChecks(ctx, g, revision, checks, *profile)
 	}
 }
 

@@ -223,7 +223,7 @@ struct LocalCommandDetails: View {
         if let value {
             VStack(alignment: .leading, spacing: 3) {
                 Text(label).foregroundStyle(TramaTheme.muted)
-                Text(verbatim: value).font(TramaTheme.font).textSelection(.enabled)
+                Text(verbatim: value).font(TramaTheme.mono).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -234,44 +234,138 @@ struct MarkdownReport: View {
     let markdown: String
     var showsTitle = false
 
+    private enum Block {
+        case line(String)
+        case code(String)
+        case table([[String]])
+    }
+
     var body: some View {
-        let rows = lines
+        let rows = blocks
         VStack(alignment: .leading, spacing: 8) {
             ForEach(rows.indices, id: \.self) { index in
-                let raw = rows[index]
-                let line = raw.trimmingCharacters(in: .whitespaces)
-                if line.hasPrefix("# ") && showsTitle {
-                    Text(line.dropFirst(2)).font(.title2).accessibilityAddTraits(.isHeader)
-                } else if line.hasPrefix("## ") {
-                    if index != 0 { TramaDivider().padding(.vertical, 4) }
-                    Text(line.dropFirst(3)).font(TramaTheme.emphasis).accessibilityAddTraits(.isHeader)
-                } else if line.hasPrefix("### ") {
-                    Text(line.dropFirst(4)).font(TramaTheme.emphasis).accessibilityAddTraits(.isHeader)
-                } else if line.hasPrefix("- ") {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text("•").foregroundStyle(TramaTheme.muted).accessibilityHidden(true)
-                        inline(String(line.dropFirst(2)))
+                switch rows[index] {
+                case .line(let raw):
+                    renderLine(raw, first: index == 0)
+                case .code(let code):
+                    ScrollView(.horizontal) {
+                        Text(verbatim: code).font(TramaTheme.mono)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .padding(.leading, raw.first?.isWhitespace == true ? 15 : 0)
-                } else {
-                    inline(line)
+                    .background(TramaTheme.editor, in: RoundedRectangle(cornerRadius: 5))
+                    .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(TramaTheme.border) }
+                case .table(let cells):
+                    ScrollView(.horizontal) {
+                        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 9) {
+                            ForEach(cells.indices, id: \.self) { row in
+                                GridRow {
+                                    ForEach(cells[row].indices, id: \.self) { column in
+                                        inline(cells[row][column])
+                                            .fontWeight(row == 0 ? .semibold : .regular)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+                                }
+                                if row == 0 { TramaDivider() }
+                            }
+                        }
+                        .padding(10)
+                    }
+                    .background(TramaTheme.editor, in: RoundedRectangle(cornerRadius: 5))
                 }
             }
         }
         .textSelection(.enabled)
     }
 
-    private var lines: [String] {
-        markdown.split(whereSeparator: \.isNewline)
-            .map(String.init)
-            .filter {
-                let line = $0.trimmingCharacters(in: .whitespaces)
-                return !line.isEmpty && (showsTitle || !line.hasPrefix("# "))
+    @ViewBuilder private func renderLine(_ raw: String, first: Bool) -> some View {
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        if line.hasPrefix("# ") {
+            inline(String(line.dropFirst(2))).font(.title2).accessibilityAddTraits(.isHeader)
+        } else if line.hasPrefix("## ") {
+            if !first { TramaDivider().padding(.vertical, 4) }
+            inline(String(line.dropFirst(3))).font(.headline).accessibilityAddTraits(.isHeader)
+        } else if line.hasPrefix("### ") {
+            inline(String(line.dropFirst(4))).font(.subheadline.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        } else if line.hasPrefix("- ") || line.hasPrefix("* ") || line.hasPrefix("+ ") {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("•").foregroundStyle(TramaTheme.muted).accessibilityHidden(true)
+                inline(String(line.dropFirst(2)))
             }
+            .padding(.leading, raw.first?.isWhitespace == true ? 15 : 0)
+        } else if let marker = line.range(of: #"^\d+\.\s"#, options: .regularExpression) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(line[marker]).foregroundStyle(TramaTheme.muted)
+                inline(String(line[marker.upperBound...]))
+            }
+            .padding(.leading, raw.first?.isWhitespace == true ? 15 : 0)
+        } else if line.hasPrefix("> ") {
+            HStack(alignment: .top, spacing: 8) {
+                Rectangle().fill(TramaTheme.accent).frame(width: 2)
+                inline(String(line.dropFirst(2))).foregroundStyle(TramaTheme.muted)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        } else if ["---", "***", "___"].contains(line) {
+            TramaDivider()
+        } else {
+            inline(line)
+        }
+    }
+
+    private var blocks: [Block] {
+        let lines = markdown.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: .newlines)
+        var result: [Block] = []
+        var index = 0
+        while index < lines.count {
+            let raw = lines[index]
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            index += 1
+            if line.hasPrefix("```") || line.hasPrefix("~~~") {
+                let fence = String(line.prefix(while: { $0 == line.first }))
+                var code: [String] = []
+                while index < lines.count {
+                    let next = lines[index]
+                    index += 1
+                    if next.trimmingCharacters(in: .whitespaces).hasPrefix(fence) { break }
+                    code.append(next)
+                }
+                result.append(.code(code.joined(separator: "\n")))
+            } else if line.contains("|"), index < lines.count, isTableSeparator(lines[index]),
+                      tableCells(line).count == tableCells(lines[index]).count {
+                var cells = [tableCells(raw)]
+                index += 1
+                while index < lines.count, lines[index].contains("|") {
+                    cells.append(tableCells(lines[index]))
+                    index += 1
+                }
+                result.append(.table(cells))
+            } else if !line.isEmpty && (showsTitle || !line.hasPrefix("# ")) {
+                result.append(.line(raw))
+            }
+        }
+        return result
+    }
+
+    private func tableCells(_ line: String) -> [String] {
+        var row = line.trimmingCharacters(in: .whitespaces)
+        if row.hasPrefix("|") { row.removeFirst() }
+        if row.hasSuffix("|") { row.removeLast() }
+        return row.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+    }
+
+    private func isTableSeparator(_ line: String) -> Bool {
+        let cells = tableCells(line)
+        return !cells.isEmpty && cells.allSatisfy {
+            $0.range(of: #"^:?-{3,}:?$"#, options: .regularExpression) != nil
+        }
     }
 
     private func inline(_ text: String) -> Text {
-        let value = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))
-        return Text(value ?? AttributedString(text))
+        var value = (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(text)
+        let codeRanges = value.runs.filter { $0.inlinePresentationIntent?.contains(.code) == true }.map(\.range)
+        for range in codeRanges { value[range].font = TramaTheme.mono }
+        return Text(value)
     }
 }

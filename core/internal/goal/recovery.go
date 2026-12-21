@@ -156,7 +156,7 @@ func (s *Service) restoreTask(ctx context.Context, project *repository.Project, 
 	} else if info.State == inReview && previousRevision != "" && previousRevision != g.info.Revision {
 		g.info.Warning = "The worktree changed while Trama was closed. Review the recovered changes. Previous test results and comments refer to their original revisions."
 	}
-	g.info.UpdatedAt = time.Now().UnixMilli()
+	g.info.UpdatedAt = max(g.info.UpdatedAt+1, time.Now().UnixMilli())
 	s.record(&g.info)
 	return g
 }

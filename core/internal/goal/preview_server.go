@@ -189,6 +189,6 @@ func (s *Service) watchPreview(g *execution, process *previewProcess, result Ver
 	}
 	result.FinishedAt = time.Now().UnixMilli()
 	g.info.Build = &result
-	g.info.UpdatedAt = result.FinishedAt
+	g.info.UpdatedAt = max(g.info.UpdatedAt+1, result.FinishedAt)
 	s.record(&g.info)
 }

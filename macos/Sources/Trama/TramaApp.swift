@@ -9,11 +9,12 @@ private enum Theme: String {
 struct TramaApp: App {
     @AppStorage("theme") private var theme: Theme = .black
     @StateObject private var workspace = Workspace()
+    @State private var showsCommandPalette = false
     @NSApplicationDelegateAdaptor private var delegate: TramaAppDelegate
 
     var body: some Scene {
         Window("Trama", id: "workspace") {
-            ProjectView(workspace: workspace)
+            ProjectView(workspace: workspace, showsCommandPalette: $showsCommandPalette)
                 .environment(\.locale, Locale(identifier: "en"))
                 .font(TramaTheme.font)
                 .preferredColorScheme(theme == .light ? .light : .dark)
@@ -28,6 +29,9 @@ struct TramaApp: App {
         .defaultSize(width: 1120, height: 720)
         .commands {
             CommandGroup(after: .toolbar) {
+                Button("Command Palette…") { showsCommandPalette = true }
+                    .keyboardShortcut("k", modifiers: .command)
+                    .disabled(workspace.busy)
                 Picker("Theme", selection: $theme) {
                     Text("Light").tag(Theme.light)
                     Text("Black").tag(Theme.black)

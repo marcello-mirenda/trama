@@ -28,6 +28,24 @@ struct VerificationProfileEditor: View {
             Text("Checks run in the task worktree, in the order shown. Run all includes every configured check.")
                 .foregroundStyle(TramaTheme.muted)
                 .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                Picker("Independent reviewer", selection: Binding(
+                    get: { profile.reviewAgent ?? "" },
+                    set: { profile.reviewAgent = $0.isEmpty ? nil : $0 }
+                )) {
+                    Text("Off").tag("")
+                    Text("Codex").tag("codex")
+                    Text("Claude Code").tag("claude")
+                }
+                Stepper(value: Binding(get: { profile.fixAttempts ?? 0 }, set: { profile.fixAttempts = $0 }), in: 0...3) {
+                    let attempts = profile.fixAttempts ?? 0
+                    Text(attempts == 0 ? "Automatic repairs off" : "Automatic repairs: up to \(attempts) per task")
+                }
+                Text("After automatic checks pass, the reviewer inspects an isolated copy of the exact proposal. Failed checks or actionable findings can trigger a repair and another verification. Approve the final proposal in Review.")
+                    .foregroundStyle(TramaTheme.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .disabled(!profile.automatic)
             TramaDivider()
             HStack {
                 Text("Checks").font(TramaTheme.emphasis)
@@ -125,7 +143,11 @@ struct VerificationProfilePanel: View {
 
     private var previousChecks: [CheckResult] {
         let visible = Set(checks.compactMap { recordedResult(for: $0)?.id })
-        return results.filter { !visible.contains($0.id) }
+        return results.filter { !visible.contains($0.id) && $0.id != independentReview?.id }
+    }
+
+    private var independentReview: CheckResult? {
+        results.first { $0.checkId == "trama independent review" && $0.result.revision == revision }
     }
 
     private func recordedResult(for check: ProfileCheck) -> CheckResult? {
@@ -162,6 +184,12 @@ struct VerificationProfilePanel: View {
                 CheckResultRow(check: check, recorded: recordedResult(for: check), revision: revision,
                                automatic: profile?.automatic == true && check.automatic, canRun: canRun,
                                run: { run(check.id) })
+            }
+            if let independentReview {
+                CheckResultRow(recorded: independentReview, revision: revision, automatic: true)
+            } else if profile?.automatic == true, let agent = profile?.reviewAgent, !agent.isEmpty {
+                Label("Independent review · \(agent == "codex" ? "Codex" : "Claude Code")", systemImage: "person.crop.circle.badge.checkmark")
+                    .foregroundStyle(TramaTheme.muted)
             }
             if !previousChecks.isEmpty {
                 DisclosureGroup("Previous check results") {
@@ -217,13 +245,13 @@ struct CheckResultRow: View {
                 }
             }
             Text(verbatim: check?.command ?? result?.command ?? "")
-                .font(TramaTheme.font).textSelection(.enabled)
+                .font(TramaTheme.mono).textSelection(.enabled)
             if let result {
                 if stale {
                     Text("Recorded for revision \(result.revision.prefix(8)) · \(result.status.label)")
                         .font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
                     if let check, check.command != result.command {
-                        Text(verbatim: result.command).font(TramaTheme.font).foregroundStyle(TramaTheme.muted)
+                        Text(verbatim: result.command).font(TramaTheme.mono).foregroundStyle(TramaTheme.muted)
                     }
                 }
                 if let note = recorded?.note {
@@ -235,7 +263,7 @@ struct CheckResultRow: View {
                 if let output = result.output, !output.isEmpty {
                     DisclosureGroup("Log") {
                         Text(verbatim: output)
-                            .font(TramaTheme.font).textSelection(.enabled)
+                            .font(TramaTheme.mono).textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(10)
                             .background(TramaTheme.editor, in: RoundedRectangle(cornerRadius: 6))

@@ -113,7 +113,7 @@ func (s *Service) RemoveComment(id, commentID string) (Info, error) {
 func (s *Service) saveComments(g *execution, comments []ReviewComment) (Info, error) {
 	updated := g.info
 	updated.ReviewComments = comments
-	updated.UpdatedAt = time.Now().UnixMilli()
+	updated.UpdatedAt = max(updated.UpdatedAt+1, time.Now().UnixMilli())
 	if err := s.record(&updated); err != nil {
 		return Info{}, err
 	}

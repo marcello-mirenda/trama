@@ -92,7 +92,7 @@ struct DiffFilesView: View {
                 } else {
                     ScrollView([.horizontal, .vertical]) {
                         DiffPatchText(patch: file.patch)
-                            .font(TramaTheme.font)
+                            .font(TramaTheme.mono)
                             .textSelection(.enabled)
                             .fixedSize(horizontal: true, vertical: true)
                             .padding(12)

@@ -229,9 +229,17 @@ struct LocalClient {
         try await request("GET", "/v1/projects/\(project)/supervisor")
     }
 
-    func sendSupervisor(project: String, id: String, message: String, agent: String) async throws -> SupervisorSnapshot {
-        try await request("POST", "/v1/projects/\(project)/supervisor",
-                          body: JSONEncoder().encode(["id": id, "message": message, "agentId": agent]))
+    func sendSupervisor(project: String, id: String, message: String, agent: String,
+                        attachments: [SupervisorAttachment]) async throws -> SupervisorSnapshot {
+        struct Parameters: Encodable {
+            let id: String
+            let message: String
+            let agentId: String
+            let attachments: [SupervisorAttachment]
+        }
+        return try await request("POST", "/v1/projects/\(project)/supervisor",
+                          body: JSONEncoder().encode(Parameters(id: id, message: message, agentId: agent,
+                                                               attachments: attachments)))
     }
 
     func brainstorm(project: String, prompt: String, agent: String, execution: ExecutionSettings?, kind: TaskKind) async throws -> [String] {
