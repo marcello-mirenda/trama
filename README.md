@@ -1,19 +1,18 @@
 # <img src="docs/trama-icon.png" width="36" height="36" alt=""> Trama
 
-Trama is a native macOS workspace for orchestrating software development with Codex and Claude Code. Talk to a project supervisor, delegate independent work to agents, follow their progress, and review the results before integrating changes into Git. Conversations, task history, documents, feedback and verification results stay with the project.
-
-[![Trama Supervisor coordinating two workers and tracking independent subagent reviews](docs/screenshots/supervisor.png)](docs/screenshots/supervisor.png)
+Trama is a native macOS workspace for orchestrating software development with Codex and Claude Code. Talk to a project supervisor, delegate independent work to agents, track tasks and their dependencies, and review results before integrating changes into Git. Trama can also run automated checks, commission an independent code review and ask the original worker to repair issues. Conversations, task history, documents, feedback and verification results stay with the project.
 
 ## Work with the supervisor
 
 **Supervisor** is the project's conversation space and the starting point for new work. Choose Codex or Claude Code as the supervisor and describe what you need.
 
 - Ask questions, clarify requirements, and delegate implementation, analysis, planning or review tasks.
-- Follow model choices, worker activity, subagent starts and results, verification checks, and proposals ready for review.
+- Follow live worker activity, subagents, model choices and verification results in the project activity inspector. Expand grouped updates in the conversation to inspect individual events.
+- Write Markdown messages, reference project files with `@`, and attach up to four UTF-8 text files (16 KiB total).
 - Ask for a status update while work is running. Stop or restart a task, or request changes to an existing proposal through the conversation.
-- Open linked tasks for detailed diffs and verification. Unread progress updates appear in the sidebar while you work elsewhere.
+- Open linked tasks and files directly in the workspace. Unread progress updates appear in the sidebar while you work elsewhere.
 
-Press **Enter** to send a message and **Shift+Enter** to insert a new line. The conversation is saved with each project. [Supervisor workflow](docs/using-trama.md#work-with-the-supervisor)
+Press **Enter** to send a message, **Shift+Enter** to insert a new line and **⌘K** to open the command palette for tasks, project files and actions. The conversation is saved with each project. [Supervisor workflow](docs/using-trama.md#work-with-the-supervisor)
 
 ## Automatic model routing with Jev
 
@@ -34,41 +33,67 @@ Jev selects models for supervisor replies, brainstorm questions and task executi
 
 1. **Investigate.** Create an Analysis task and approve its report. Open the document in **Documents** and choose **Create planning task**.
 2. **Plan.** Review the proposed work, then choose **Create all tasks**. The resulting drafts keep their source report, task type and prerequisites.
-3. **Execute.** In **Tasks → Planned**, configure individual agents or choose **Start ready** to launch unblocked tasks. A development prerequisite must be merged before its dependent task can start. Report prerequisites must be approved.
+3. **Execute.** Configure individual drafts or choose **Start ready** in **Tasks** to launch unblocked tasks. A development prerequisite must be merged before its dependent task can start. Report prerequisites must be approved.
 4. **Review.** Approve implementation proposals and reports. Turn an actionable review finding into a new Development task with one click.
 
 The planned tasks and approved documents are saved with the project and restored when you reopen Trama. [Task types and workflow](docs/using-trama.md#analysis-review-and-planning-tasks)
 
+## Track work in one project
+
+The **Tasks** page offers three complementary views of the same task history.
+
+| View | Purpose |
+| --- | --- |
+| **Board** | Kanban columns for planned, running, in-review, ready-to-merge and completed tasks. |
+| **List** | Browse task details and history using status filters. |
+| **Dependencies** | A connected graph of prerequisite tasks, grouped into stages, showing which work is blocked or ready to start. |
+
+Open a task from any view to inspect its activity, review its proposal or configure a planned draft. Each worker runs in a separate Git worktree, so independent tasks can run in parallel. Trama highlights files shared by overlapping proposals.
+
+Choose **Light** or **Black** under **View → Theme**. Trama remembers your choice.
+
 ## Development and review
 
-Open a Git project with a clean working tree and delegate development through **Supervisor** or choose an agent in **New task**. Every running task uses its own Git worktree. Enable **Brainstorm** for questions about the objective and select a committed project skill when it fits the work.
+Open a Git project with a clean working tree and delegate development through **Supervisor** or choose an agent in **New task**. Enable **Brainstorm** for questions about the objective and select a committed project skill when it fits the work. Activity and review open directly in the main project window.
 
 - Follow **Activity**, inspect **Diff**, compare saved review revisions, and annotate individual lines or blocks in **Comments**.
 - Run the project's verification profile in **Tests**. Use **Preview** to try a supported macOS or web build. [Supported preview recipes](docs/using-trama.md#start-and-review-a-task)
 - Use **Request changes** to iterate with the same agent in the same worktree. When ready, choose **Accept to branch**, then merge the proposal or create a pull request.
 - Manage Codex and Claude Code project skills in **Skills**. The Review Go Changes skill delegates correctness and test coverage to two independent Codex subagents. [Skills and subagents](docs/skills.md)
 
-Choose **Light** or **Black** under **View → Theme**. Trama remembers your choice.
+## Automatic verification and independent review
+
+Configure a project-wide **Verification profile** with test, lint and build commands from **Overview** or **Tests**. Enable automatic verification of new revisions and optionally select an independent reviewer and a repair limit.
+
+1. The development agent prepares a new revision in its worktree.
+2. Trama runs the configured automatic checks.
+3. If checks pass, the optional Codex or Claude Code reviewer examines an isolated copy of the exact proposal and its diff against the base.
+4. A failed check or actionable review finding can trigger a repair by the original development agent. Trama verifies the resulting revision again.
+5. Inspect the final diff, report and verification results, then decide whether to accept the proposal.
+
+Automatic repairs are opt-in and limited to one to three attempts per task. Check results, review findings and logs remain associated with the revision that produced them, including after reopening the project. [Configure verification](docs/using-trama.md#configure-verification)
 
 ## Screenshots
 
-These screenshots use the current Trama interface with **Config Lab**, a sample Git project containing a Go configuration loader and a web status page. The example conversation delegates a reload fix and documentation, follows the reviewers, and inspects the proposed changes.
+The **Config Lab** example shows a Git project containing a Go configuration loader and a web status page. The conversation delegates a reload fix and documentation, follows the reviewers, and inspects the proposed changes. These screenshots were captured before the latest Supervisor inspector, task board and integrated review.
 
-| Supervisor status update | Project overview |
+| Supervisor conversation | Supervisor status update |
 | --- | --- |
-| [![Supervisor answering a status question while workers continue independently](docs/screenshots/supervisor-progress.png)](docs/screenshots/supervisor-progress.png) | [![Config Lab overview with local commands, verification checks and a development task in review](docs/screenshots/overview.png)](docs/screenshots/overview.png) |
+| [![Trama Supervisor coordinating two workers and tracking independent subagent reviews](docs/screenshots/supervisor.png)](docs/screenshots/supervisor.png) | [![Supervisor answering a status question while workers continue independently](docs/screenshots/supervisor-progress.png)](docs/screenshots/supervisor-progress.png) |
 
-| Documents | Planning |
+| Project overview | Documents |
 | --- | --- |
-| [![Project document library showing the approved reload implementation plan](docs/screenshots/documents.png)](docs/screenshots/documents.png) | [![Approved implementation plan with a Create all tasks action and explicit prerequisites](docs/screenshots/planning-result.png)](docs/screenshots/planning-result.png) |
+| [![Config Lab overview with local commands, verification checks and a development task in review](docs/screenshots/overview.png)](docs/screenshots/overview.png) | [![Project document library showing the approved reload implementation plan](docs/screenshots/documents.png)](docs/screenshots/documents.png) |
 
-| Planned tasks | Analysis review |
+| Planning | Planned tasks |
 | --- | --- |
-| [![Planned task list with a blocked review, its prerequisite and a Start ready action](docs/screenshots/planned-tasks.png)](docs/screenshots/planned-tasks.png) | [![Analysis report ready for approval](docs/screenshots/analysis-result.png)](docs/screenshots/analysis-result.png) |
+| [![Approved implementation plan with a Create all tasks action and explicit prerequisites](docs/screenshots/planning-result.png)](docs/screenshots/planning-result.png) | [![Planned task list with a blocked review, its prerequisite and a Start ready action](docs/screenshots/planned-tasks.png)](docs/screenshots/planned-tasks.png) |
 
-| Review findings | Task history |
+| Analysis review | Review findings |
 | --- | --- |
-| [![Approved review with severity, code reference and Create task action](docs/screenshots/review-finding.png)](docs/screenshots/review-finding.png) | [![Linked project task history with filtered views and a development task in review](docs/screenshots/tasks.png)](docs/screenshots/tasks.png) |
+| [![Analysis report ready for approval](docs/screenshots/analysis-result.png)](docs/screenshots/analysis-result.png) | [![Approved review with severity, code reference and Create task action](docs/screenshots/review-finding.png)](docs/screenshots/review-finding.png) |
+
+[![Linked project task history with filtered views and a development task in review](docs/screenshots/tasks.png)](docs/screenshots/tasks.png)
 
 <details>
 <summary>Task setup and review</summary>
