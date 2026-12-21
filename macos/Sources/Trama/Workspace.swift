@@ -10,6 +10,15 @@ final class Workspace: ObservableObject {
         case createSkill(String)
     }
 
+    struct RepositoryInitialization {
+        let path: String
+        let message: String
+    }
+
+    private enum ProjectOpeningMode {
+        case open, create, initialize
+    }
+
     @Published private(set) var project: ProjectSnapshot?
     @Published private(set) var files: [FileNode] = []
     @Published private(set) var skills: [SkillFile] = []
@@ -35,6 +44,7 @@ final class Workspace: ObservableObject {
     @Published var text = ""
     @Published var errorMessage: String?
     @Published var pendingAction: Action?
+    @Published var repositoryInitialization: RepositoryInitialization?
 
     private var daemon: Daemon?
     var repositoryClient: LocalClient? { daemon?.client }
@@ -86,7 +96,7 @@ final class Workspace: ObservableObject {
                 picker.message = "Choose or create an empty folder for your new Git project."
             }
             guard picker.runModal() == .OK, let url = picker.url else { return }
-            loadProject(at: url.path, creating: creating)
+            loadProject(at: url.path, mode: creating ? .create : .open)
         case let .createSkill(path):
             guard let project, let client = daemon?.client else { return }
             run {
@@ -107,11 +117,17 @@ final class Workspace: ObservableObject {
         guard !attemptedProjectRestore else { return }
         attemptedProjectRestore = true
         if let path = UserDefaults.standard.string(forKey: "lastProjectPath"), project == nil {
-            loadProject(at: path, creating: false)
+            loadProject(at: path, mode: .open)
         }
     }
 
-    private func loadProject(at path: String, creating: Bool) {
+    func initializeProject(at path: String) {
+        guard !busy else { return }
+        repositoryInitialization = nil
+        loadProject(at: path, mode: .initialize)
+    }
+
+    private func loadProject(at path: String, mode: ProjectOpeningMode) {
         run {
             if self.daemon?.isRunning != true {
                 self.daemon = try await Daemon.start()
@@ -122,7 +138,17 @@ final class Workspace: ObservableObject {
             }
             guard let client = self.daemon?.client else { throw LocalError.unavailable }
             self.routingConfigured = try await client.modelRoutingStatus().configured
-            let project = try await creating ? client.createProject(at: path) : client.openProject(at: path)
+            let project: ProjectSnapshot
+            do {
+                switch mode {
+                case .open: project = try await client.openProject(at: path)
+                case .create: project = try await client.createProject(at: path)
+                case .initialize: project = try await client.initializeProject(at: path)
+                }
+            } catch LocalError.repositoryMissing(let message) where mode == .open {
+                self.repositoryInitialization = RepositoryInitialization(path: path, message: message)
+                return
+            }
             self.updateProject(project)
             UserDefaults.standard.set(project.root, forKey: "lastProjectPath")
             self.setDocument(nil, path: nil)
@@ -141,7 +167,7 @@ final class Workspace: ObservableObject {
     func refresh() {
         guard let project else { return }
         guard daemon?.isRunning == true, let client = daemon?.client else {
-            if !hasChanges { loadProject(at: project.root, creating: false) }
+            if !hasChanges { loadProject(at: project.root, mode: .open) }
             return
         }
         run { self.updateProject(try await client.project(id: project.id)) }

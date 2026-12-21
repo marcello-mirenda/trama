@@ -19,10 +19,11 @@ import (
 )
 
 var (
-	ErrNotRepository   = errors.New("not a Git working tree")
-	ErrUnknownProject  = errors.New("unknown project")
-	ErrInvalidPath     = errors.New("invalid project path")
-	ErrProjectNotEmpty = errors.New("project folder is not empty")
+	ErrNotRepository     = errors.New("not a Git working tree")
+	ErrRepositoryMissing = errors.New("no Git repository in the selected folder")
+	ErrUnknownProject    = errors.New("unknown project")
+	ErrInvalidPath       = errors.New("invalid project path")
+	ErrProjectNotEmpty   = errors.New("project folder is not empty")
 )
 
 type Commit struct {
@@ -80,22 +81,53 @@ func (s *Service) Create(ctx context.Context, directory string) (Snapshot, error
 	if len(entries) != 0 {
 		return Snapshot{}, ErrProjectNotEmpty
 	}
-	// Reserve the Git directory so concurrent creation requests cannot reinitialize it.
-	gitDir := filepath.Join(directory, ".git")
-	if err := os.Mkdir(gitDir, 0755); err != nil {
+	if err := initializeGit(ctx, directory); err != nil {
 		if errors.Is(err, os.ErrExist) {
 			return Snapshot{}, ErrProjectNotEmpty
 		}
 		return Snapshot{}, err
-	}
-	if _, err := git(ctx, directory, "init", "--template="); err != nil {
-		return Snapshot{}, errors.Join(err, os.RemoveAll(gitDir))
 	}
 	// Tasks need a base commit even when the new working tree has no files.
 	if _, err := git(ctx, directory, "-c", "core.hooksPath=/dev/null", "commit", "--allow-empty", "--only", "--no-gpg-sign", "-m", "Initial commit"); err != nil {
 		log.Printf("initial project commit: %v", err)
 	}
 	return s.Open(ctx, directory)
+}
+
+// Initialize attaches Git to an existing project. Its files remain untracked
+// so the user can choose what to include in their first commit.
+func (s *Service) Initialize(ctx context.Context, directory string) (Snapshot, error) {
+	if !filepath.IsAbs(directory) {
+		return Snapshot{}, ErrInvalidPath
+	}
+	directory, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	snapshot, err := s.Open(ctx, directory)
+	if !errors.Is(err, ErrRepositoryMissing) {
+		return snapshot, err
+	}
+	if err := initializeGit(ctx, directory); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			// A repository may have been created since the original open attempt.
+			return s.Open(ctx, directory)
+		}
+		return Snapshot{}, err
+	}
+	return s.Open(ctx, directory)
+}
+
+func initializeGit(ctx context.Context, directory string) error {
+	// Reserve the Git directory so concurrent requests cannot reinitialize it.
+	gitDir := filepath.Join(directory, ".git")
+	if err := os.Mkdir(gitDir, 0755); err != nil {
+		return err
+	}
+	if _, err := git(ctx, directory, "init", "--template="); err != nil {
+		return errors.Join(err, os.RemoveAll(gitDir))
+	}
+	return nil
 }
 
 func (s *Service) Open(ctx context.Context, directory string) (Snapshot, error) {
@@ -106,6 +138,9 @@ func (s *Service) Open(ctx context.Context, directory string) (Snapshot, error) 
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {
+			if strings.Contains(string(exit.Stderr), "not a git repository") && noGitMarker(directory) {
+				return Snapshot{}, ErrRepositoryMissing
+			}
 			return Snapshot{}, ErrNotRepository
 		}
 		return Snapshot{}, err
@@ -127,6 +162,22 @@ func (s *Service) Open(ctx context.Context, directory string) (Snapshot, error) 
 	}
 	s.mu.Unlock()
 	return project.Snapshot(ctx)
+}
+
+// A damaged or inaccessible .git marker should never prompt reinitialization.
+func noGitMarker(directory string) bool {
+	canonical, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return false
+	}
+	for directory = canonical; ; directory = filepath.Dir(directory) {
+		if _, err := os.Lstat(filepath.Join(directory, ".git")); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+		if filepath.Dir(directory) == directory {
+			return true
+		}
+	}
 }
 
 func (s *Service) Project(id string) (*Project, error) {
@@ -226,6 +277,8 @@ func gitRun(ctx context.Context, directory string, limit int, input string, args
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
+	// Use a stable locale for Git diagnostics, including repository discovery.
+	cmd.Env = append(cmd.Env, "LC_ALL=C")
 	if limit > 0 {
 		output := limitedOutput{remaining: limit}
 		cmd.Stdout = &output

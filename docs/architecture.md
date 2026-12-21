@@ -19,6 +19,7 @@ The app starts `tramad` and sends a per-launch random token over a pipe. The dae
 | --- | --- |
 | Open a repository | `POST /v1/projects/open` |
 | Create a Git project in an empty folder | `POST /v1/projects/create` |
+| Initialize Git in an existing project folder | `POST /v1/projects/initialize` |
 | Read a project snapshot | `GET /v1/projects/{id}` |
 | Materialize approved report items | `POST /v1/projects/{id}/tasks/{task}/follow-ups` |
 | Edit, discard, or restore a planned task | `PUT` or `DELETE /v1/projects/{id}/tasks/{task}/draft`, or `POST /v1/projects/{id}/tasks/{task}/draft/restore` |
@@ -42,6 +43,8 @@ The app starts `tramad` and sends a per-launch random token over a pipe. The dae
 | Prepare or create a pull request | `GET` or `POST /v1/projects/{id}/proposals/{proposal}/pull-request` |
 
 Project snapshots list tracked regular files and untracked regular files that Git does not ignore. A file `PUT` requires the version read from disk and returns `409` if the content changed. For project skill options, read the selected agent's `skills` list. Include its `skillId` in `POST /v1/goals` to select a skill explicitly. The task response and history carry that ID when a skill was selected in Trama.
+
+Opening a folder without a Git repository returns `422` with the error code `repository_missing`. Accepting the initialization offer calls `POST /v1/projects/initialize` with the same absolute `path`. Trama initializes the repository and returns the standard project snapshot, with the original files available for the first commit.
 
 Task and brainstorm requests accept a `kind` of `development`, `analysis`, `review` or `planning`. Omitted kinds and older archives use `development`. A report task may be followed by a new task whose start request specifies the approved task's `sourceTaskId`.
 

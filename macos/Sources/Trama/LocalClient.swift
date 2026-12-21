@@ -144,13 +144,14 @@ enum LocalError: LocalizedError {
     case startupFailed
     case unavailable
     case requestFailed(String)
+    case repositoryMissing(String)
 
     var errorDescription: String? {
         switch self {
         case .missingDaemon: "The tramad service is missing from the Trama app bundle."
         case .startupFailed: "The Trama service could not start."
         case .unavailable: "The local service is unavailable. Reopen the project to retry."
-        case let .requestFailed(message): message
+        case let .requestFailed(message), let .repositoryMissing(message): message
         }
     }
 }
@@ -172,6 +173,10 @@ struct LocalClient {
 
     func createProject(at path: String) async throws -> ProjectSnapshot {
         try await request("POST", "/v1/projects/create", body: JSONEncoder().encode(["path": path]))
+    }
+
+    func initializeProject(at path: String) async throws -> ProjectSnapshot {
+        try await request("POST", "/v1/projects/initialize", body: JSONEncoder().encode(["path": path]))
     }
 
     func project(id: String) async throws -> ProjectSnapshot {
@@ -452,6 +457,9 @@ struct LocalClient {
         let decoder = JSONDecoder()
         guard (200..<300).contains(response.statusCode) else {
             let failure = try? decoder.decode(ErrorResponse.self, from: data)
+            if let failure, failure.code == "repository_missing" {
+                throw LocalError.repositoryMissing(failure.message)
+            }
             throw LocalError.requestFailed(failure?.message ?? "Local service error (\(response.statusCode)).")
         }
         return try decoder.decode(Response.self, from: data)
@@ -459,5 +467,6 @@ struct LocalClient {
 
     private struct ErrorResponse: Decodable {
         let message: String
+        let code: String?
     }
 }

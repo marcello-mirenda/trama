@@ -74,6 +74,74 @@ func TestCreateProject(t *testing.T) {
 	goalRequest(t, handler, "POST", changesURL, http.StatusConflict, repository.LocalAction{Action: "commit", Message: "Another empty commit"})
 }
 
+func TestInitializeExistingProject(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	writeFixture(t, filepath.Join(home, ".gitconfig"), "[user]\nname = Trama Test\nemail = test@example.test\n[init]\ndefaultBranch = main\n")
+	handler := New("test-token", t.TempDir())
+	t.Cleanup(handler.Close)
+
+	root := t.TempDir()
+	path := filepath.Join(root, "README.md")
+	writeFixture(t, path, "# Existing project\n")
+	request := func(action, directory string, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		return goalRequest(t, handler, "POST", "/v1/projects/"+action, status, map[string]string{"path": directory})
+	}
+
+	failure := responseAs[errorResponse](t, request("open", root, http.StatusUnprocessableEntity))
+	if failure.Code != "repository_missing" {
+		t.Fatalf("opening a non-repository must offer initialization: %+v", failure)
+	}
+	if _, err := os.Stat(filepath.Join(root, ".git")); !os.IsNotExist(err) {
+		t.Fatalf("opening unexpectedly initialized Git: %v", err)
+	}
+
+	project := responseAs[projectResponse](t, request("initialize", root, http.StatusOK))
+	if project.Branch != "main" || !project.Dirty || !slices.Equal(project.Files, []string{"README.md"}) ||
+		project.Commits == nil || len(project.Commits) != 0 || len(project.Warnings) == 0 || project.Analysis == nil {
+		t.Fatalf("unexpected initialized project: %+v", project)
+	}
+	if contents, err := os.ReadFile(path); err != nil || string(contents) != "# Existing project\n" {
+		t.Fatalf("initialization changed existing files: %q, %v", contents, err)
+	}
+
+	changesURL := "/v1/projects/" + project.ID + "/changes"
+	changes := responseAs[repository.LocalChanges](t, goalRequest(t, handler, "GET", changesURL, http.StatusOK, nil))
+	if changes.HasHead || changes.HasStaged || len(changes.Files) != 1 || changes.Files[0].Area != repository.Untracked {
+		t.Fatalf("existing files should be available for the first commit: %+v", changes)
+	}
+	goalRequest(t, handler, "POST", changesURL, http.StatusOK, repository.LocalAction{Action: "stageAll"})
+	goalRequest(t, handler, "POST", changesURL, http.StatusOK, repository.LocalAction{Action: "commit", Message: "First commit"})
+	base := fixtureGit(t, root, "rev-parse", "HEAD")
+
+	reopened := responseAs[projectResponse](t, request("initialize", root, http.StatusOK))
+	if reopened.ID != project.ID || len(reopened.Commits) != 1 || reopened.Commits[0].Hash != base {
+		t.Fatalf("initializing an existing repository altered its history: %+v", reopened)
+	}
+	subfolder := filepath.Join(root, "nested")
+	if err := os.Mkdir(subfolder, 0700); err != nil {
+		t.Fatal(err)
+	}
+	nested := responseAs[projectResponse](t, request("open", subfolder, http.StatusOK))
+	if nested.ID != project.ID {
+		t.Fatalf("opening a subfolder returned a different project: %+v", nested)
+	}
+
+	broken := t.TempDir()
+	marker := filepath.Join(broken, ".git")
+	writeFixture(t, marker, "broken Git metadata")
+	failure = responseAs[errorResponse](t, request("open", broken, http.StatusUnprocessableEntity))
+	if failure.Code != "" {
+		t.Fatalf("invalid Git metadata should not offer initialization: %+v", failure)
+	}
+	request("initialize", broken, http.StatusUnprocessableEntity)
+	if contents, err := os.ReadFile(marker); err != nil || string(contents) != "broken Git metadata" {
+		t.Fatalf("initialization altered existing Git metadata: %q, %v", contents, err)
+	}
+}
+
 func TestProjectEditor(t *testing.T) {
 	root := t.TempDir()
 	git := func(args ...string) {

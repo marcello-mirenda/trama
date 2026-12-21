@@ -48,6 +48,27 @@ struct ProjectView: View {
     }
 
     var body: some View {
+        projectContent
+            .alert("Unsaved changes", isPresented: showDiscard, presenting: workspace.pendingAction) { action in
+                Button("Discard changes", role: .destructive) { workspace.perform(action) }
+                Button("Cancel", role: .cancel) { workspace.pendingAction = nil }
+            } message: { _ in
+                Text("Continuing will discard your edits to the current file.")
+            }
+            .alert("Git repository required", isPresented: showRepositoryInitialization, presenting: workspace.repositoryInitialization) { initialization in
+                Button("Initialize Git repository") { workspace.initializeProject(at: initialization.path) }
+                Button("Cancel", role: .cancel) { workspace.repositoryInitialization = nil }
+            } message: { initialization in
+                Text("\(initialization.message)\n\nTrama can initialize Git in:\n\(initialization.path)\n\nYou can choose files for the first commit in Local Changes.")
+            }
+            .alert("Operation failed", isPresented: showError) {
+                Button("OK") { workspace.errorMessage = nil }
+            } message: {
+                Text(workspace.errorMessage ?? "")
+            }
+    }
+
+    private var projectContent: some View {
         NavigationSplitView {
             List(Page.allCases, selection: $page) { item in
                 HStack {
@@ -188,17 +209,6 @@ struct ProjectView: View {
         }
         .sheet(isPresented: $showsModelRouting) {
             ModelRoutingEditor(configured: workspace.routingConfigured, save: workspace.saveRoutingKey)
-        }
-        .alert("Unsaved changes", isPresented: showDiscard, presenting: workspace.pendingAction) { action in
-            Button("Discard changes", role: .destructive) { workspace.perform(action) }
-            Button("Cancel", role: .cancel) { workspace.pendingAction = nil }
-        } message: { _ in
-            Text("Continuing will discard your edits to the current file.")
-        }
-        .alert("Operation failed", isPresented: showError) {
-            Button("OK") { workspace.errorMessage = nil }
-        } message: {
-            Text(workspace.errorMessage ?? "")
         }
     }
 
@@ -349,6 +359,11 @@ struct ProjectView: View {
 
     private var showDiscard: Binding<Bool> {
         Binding(get: { workspace.pendingAction != nil }, set: { if !$0 { workspace.pendingAction = nil } })
+    }
+
+    private var showRepositoryInitialization: Binding<Bool> {
+        Binding(get: { workspace.repositoryInitialization != nil },
+                set: { if !$0 { workspace.repositoryInitialization = nil } })
     }
 
     private var showError: Binding<Bool> {

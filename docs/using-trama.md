@@ -6,6 +6,8 @@ Choose **View → Theme → Light** or **Black** to change the app and editor to
 
 Choose **Open Project** (⌘O) and select a folder inside a local Git repository. The project opens in **Supervisor**. **Overview** shows the project analysis and recent tasks. On the first open, Trama writes an `Analysis.md` with the README overview, repository structure, likely entry points, toolchains, build and CI files, and detected tests. Subsequent visits load that report. Use **Regenerate** to update it from the current working tree or **Show Markdown** to reveal the file in Finder.
 
+If the selected folder has no Git repository, Trama offers **Initialize Git repository**. Choose it to run `git init` in the selected folder and open the project. Its existing files are available in **Local Changes**, where you can stage them and create the first commit.
+
 **Run and test locally** shows the currently detected setup, startup command, local URL and test command. Trama checks the current project on refresh, including after merging changes. Regenerating the Markdown also documents these commands in `Analysis.md`.
 
 To start a project from scratch, choose **New Project** (⌘N) and select or create an empty folder. Trama runs `git init` and creates an empty initial commit using your Git identity so you can start a task immediately. If Git cannot create the commit, configure your Git name and email and use **Local Changes** to create the first commit.

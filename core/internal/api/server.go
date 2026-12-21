@@ -37,6 +37,7 @@ func newHandler(token string, runner goal.Runner, dataRoot string) *Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/projects/open", s.openProject)
 	mux.HandleFunc("POST /v1/projects/create", s.openProject)
+	mux.HandleFunc("POST /v1/projects/initialize", s.openProject)
 	mux.HandleFunc("GET /v1/projects/{id}", s.project)
 	mux.HandleFunc("POST /v1/projects/{id}/analysis", s.project)
 	mux.HandleFunc("GET /v1/projects/{id}/verification-profile", s.verificationProfile)
@@ -102,8 +103,11 @@ func (s server) openProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	open := s.repositories.Open
-	if r.URL.Path == "/v1/projects/create" {
+	switch r.URL.Path {
+	case "/v1/projects/create":
 		open = s.repositories.Create
+	case "/v1/projects/initialize":
+		open = s.repositories.Initialize
 	}
 	project, err := open(r.Context(), request.Path)
 	if err != nil {
@@ -287,6 +291,11 @@ func respond(w http.ResponseWriter, value any, err error) {
 		problem(w, http.StatusBadRequest, "The path is invalid.")
 	case errors.Is(err, repository.ErrProjectNotEmpty):
 		problem(w, http.StatusConflict, "Choose an empty folder for the new project.")
+	case errors.Is(err, repository.ErrRepositoryMissing):
+		writeJSON(w, http.StatusUnprocessableEntity, errorResponse{
+			Message: "The selected folder is not a Git repository.",
+			Code:    "repository_missing",
+		})
 	case errors.Is(err, repository.ErrNotRepository):
 		problem(w, http.StatusUnprocessableEntity, "Select a folder inside an accessible Git worktree.")
 	case errors.Is(err, exec.ErrNotFound):
@@ -419,6 +428,7 @@ func respond(w http.ResponseWriter, value any, err error) {
 
 type errorResponse struct {
 	Message string `json:"message"`
+	Code    string `json:"code,omitempty"`
 }
 
 func problem(w http.ResponseWriter, status int, message string) {
