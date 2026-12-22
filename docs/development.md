@@ -11,6 +11,21 @@ open build/Trama.app
 
 Choose **Open Project** to load a local Git repository. [Using Trama](using-trama.md#open-a-project)
 
+### SwiftUI macro plugin not found
+
+If a build with the Apple command-line tools fails with `plugin for module 'SwiftUIMacros' not found`, try Swift 6.3.3 with the macOS 26.5 SDK. This combination has been verified without the full Xcode app.
+
+Install the [Swift 6.3.3 toolchain](https://www.swift.org/install/macos/) and check that the macOS 26.5 SDK is available with `xcrun --sdk macosx26.5 --show-sdk-path`. Then select the toolchain and SDK in the current shell before building:
+
+```sh
+export PATH="/Library/Developer/Toolchains/swift-6.3.3-RELEASE.xctoolchain/usr/bin:$PATH"
+export SDKROOT="$(xcrun --sdk macosx26.5 --show-sdk-path)"
+swift --version
+./scripts/build-app.sh
+```
+
+If the toolchain was installed under `~/Library/Developer/Toolchains` instead, adjust the `PATH` accordingly. These environment changes apply only to the current shell. Installing a different Swift toolchain does not install the macOS SDK.
+
 ## Codex setup
 
 Trama uses the installed Codex CLI, including the version distributed with the ChatGPT app for macOS. Run `codex login` if the CLI needs you to sign in. Set `TRAMA_CODEX_PATH` to an absolute executable path to choose a different installation. Trama runs Codex in `workspace-write` mode and disables network access and interactive approvals for agent commands. [Codex non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode) · [Codex sandbox configuration](https://learn.chatgpt.com/docs/config-file/config-reference)
