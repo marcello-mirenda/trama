@@ -155,9 +155,9 @@ func TestClaudeTaskAndBrainstormUseBedrockUserSettings(t *testing.T) {
 	root, _ := goalFixture(t)
 	config := t.TempDir()
 	writeFixture(t, filepath.Join(config, "settings.json"), `{
-		"env": {"CLAUDE_CODE_USE_BEDROCK":"1", "AWS_REGION":"eu-west-1", "ANTHROPIC_MODEL":"eu.anthropic.example"}
+		"env": {"CLAUDE_CODE_USE_BEDROCK":"1", "AWS_REGION":"eu-west-1", "ANTHROPIC_MODEL":"eu.anthropic.example", "ANTHROPIC_CUSTOM_HEADERS":"X-Amzn-Bedrock-GuardrailVersion: 1"}
 	}`)
-	for _, key := range []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "AWS_REGION", "ANTHROPIC_MODEL"} {
+	for _, key := range []string{"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_MANTLE", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY", "AWS_REGION", "ANTHROPIC_MODEL", "ANTHROPIC_CUSTOM_HEADERS"} {
 		t.Setenv(key, "")
 		if err := os.Unsetenv(key); err != nil {
 			t.Fatal(err)
@@ -170,6 +170,7 @@ set -eu
 test "$CLAUDE_CODE_USE_BEDROCK" = 1
 test "$AWS_REGION" = eu-west-1
 test "$ANTHROPIC_MODEL" = eu.anthropic.example
+test "$ANTHROPIC_CUSTOM_HEADERS" = "X-Amzn-Bedrock-GuardrailVersion: 1"
 case "$*" in *--restricted*) ;; *) exit 1 ;; esac
 case "$(cat)" in
     *'Ask Bedrock'*) printf '%s\n' '{"type":"result","subtype":"success","structured_output":{"questions":["What should change?"]}}' ;;
